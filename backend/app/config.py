@@ -39,6 +39,14 @@ class Settings(BaseSettings):
     output_height: int = 1920
     output_fps: int = 30
 
+    # Storage monitor (admin panel). Neon's S3 API cannot report plan capacity, so the
+    # limit is configured here: set STORAGE_CAPACITY_BYTES to your plan's Object Storage allowance.
+    storage_capacity_bytes: int = 5 * 1024**3
+    storage_warn_ratio: float = 0.8
+    storage_critical_ratio: float = 0.95
+    storage_measure_cache_seconds: int = 300
+    storage_list_max_objects: int = 20000
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @property

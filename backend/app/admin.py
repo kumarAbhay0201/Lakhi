@@ -7,6 +7,7 @@ routes are not discoverable.
 """
 
 import re
+import threading
 import time
 from collections import defaultdict, deque
 from datetime import UTC, date, datetime
@@ -18,7 +19,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 
 from . import admin_queries as queries
-from . import plans, repository
+from . import plans, repository, storage
 from .auth import AuthenticatedUser, get_current_user
 from .config import get_settings
 from .db import DatabaseNotConfiguredError, connection
@@ -252,6 +253,88 @@ def _health() -> dict[str, Any]:
 @router.get("/health")
 async def read_health(_: Admin = Depends(require_admin)) -> dict[str, Any]:
     return await run_blocking(_health)
+
+
+# --- storage monitor -------------------------------------------------------------------
+# Listing the bucket costs requests, so the measurement is cached in process. `refresh`
+# bypasses the cache, but never more than once every MIN_REFRESH_SECONDS.
+MIN_REFRESH_SECONDS = 30
+_measure_lock = threading.Lock()
+_measured: dict[str, Any] = {"at": 0.0, "data": None, "stamp": None}
+
+
+def _storage_level(ratio: float | None) -> str:
+    settings = get_settings()
+    if ratio is None:
+        return "unknown"
+    if ratio >= settings.storage_critical_ratio:
+        return "critical"
+    if ratio >= settings.storage_warn_ratio:
+        return "warn"
+    return "ok"
+
+
+def _measure_bucket(force: bool) -> tuple[dict[str, Any] | None, str | None]:
+    """(measurement, problem). Serves the cache when fresh; on failure serves the last good value."""
+    settings = get_settings()
+    with _measure_lock:
+        age = time.monotonic() - _measured["at"]
+        fresh = _measured["data"] is not None and age < settings.storage_measure_cache_seconds
+        if _measured["data"] is not None and (
+            (fresh and not force) or (force and age < MIN_REFRESH_SECONDS)
+        ):
+            return _measured["data"], None
+        try:
+            data = storage.bucket_usage(max_objects=settings.storage_list_max_objects)
+        except storage.StorageNotConfiguredError:
+            return None, "not_configured"
+        except storage.StorageError:
+            return _measured["data"], "unavailable"
+        data["measured_at"] = datetime.now(UTC).isoformat()
+        _measured.update(at=time.monotonic(), data=data)
+        return data, None
+
+
+def _storage(force: bool) -> dict[str, Any]:
+    settings = get_settings()
+    with connection() as conn:
+        tracked = queries.storage_tracked(conn)
+    measured, problem = _measure_bucket(force)
+    capacity = settings.storage_capacity_bytes
+    used = measured["total_bytes"] if measured else tracked["total_bytes"]
+    ratio = (used / capacity) if capacity > 0 else None
+    notes = []
+    if measured is None:
+        notes.append("Bucket not measured; showing what the database tracks.")
+    elif measured["truncated"]:
+        notes.append("The bucket has more objects than were scanned; real usage is higher.")
+    if problem == "unavailable":
+        notes.append("Storage could not be reached; showing the last measurement.")
+    notes.append(
+        "Deleted objects are soft-deleted by Neon and may still count toward billing. "
+        "Check the Neon console for the billed figure."
+    )
+    return {
+        "capacity_bytes": capacity,
+        "used_bytes": used,
+        "used_source": "measured" if measured else "tracked",
+        "used_ratio": ratio,
+        "remaining_bytes": max(0, capacity - used),
+        "level": _storage_level(ratio),
+        "warn_ratio": settings.storage_warn_ratio,
+        "critical_ratio": settings.storage_critical_ratio,
+        "measured": measured,
+        "tracked": tracked,
+        "problem": problem,
+        "notes": notes,
+    }
+
+
+@router.get("/storage")
+async def read_storage(
+    refresh: bool = False, _: Admin = Depends(require_admin)
+) -> dict[str, Any]:
+    return await run_blocking(_storage, refresh)
 
 
 def _waiting(status_: str | None, q: str | None, page: int, page_size: int) -> dict[str, Any]:

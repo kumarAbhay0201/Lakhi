@@ -23,6 +23,7 @@ READ_ROUTES = [
     "/api/v1/admin/jobs",
     "/api/v1/admin/activity",
     "/api/v1/admin/health",
+    "/api/v1/admin/storage",
     "/api/v1/admin/waiting-list",
     "/api/v1/admin/audit",
 ]
@@ -398,3 +399,94 @@ def test_audit_log_lists_actions_for_super_admin(use_conn, me):
     TestClient(app).post(f"/api/v1/admin/users/{uid}/access", json={"status": "active"})
     audit = TestClient(app).get("/api/v1/admin/audit").json()
     assert any(i["action"] == "access_change" and i["target_email"].endswith("@example.com") for i in audit["items"])
+
+
+# ---------------------------------------------------------------------------- storage monitor
+
+
+@pytest.fixture
+def clean_measure(monkeypatch):
+    admin._measured.update(at=0.0, data=None)
+    yield
+    admin._measured.update(at=0.0, data=None)
+
+
+def test_storage_level_thresholds():
+    assert admin._storage_level(None) == "unknown"
+    assert admin._storage_level(0.5) == "ok"
+    assert admin._storage_level(0.8) == "warn"
+    assert admin._storage_level(0.95) == "critical"
+
+
+def test_measurement_is_cached_and_forced_refresh_is_throttled(monkeypatch, clean_measure):
+    calls = []
+
+    def fake_usage(*, max_objects):
+        calls.append(max_objects)
+        return {"total_bytes": 10, "objects": 1, "staging_bytes": 0, "users_bytes": 10, "truncated": False}
+
+    monkeypatch.setattr(admin.storage, "bucket_usage", fake_usage)
+    first, problem = admin._measure_bucket(False)
+    assert first["total_bytes"] == 10 and problem is None
+    admin._measure_bucket(False)
+    admin._measure_bucket(True)  # forced, but under 30 s since the last listing: still cached
+    assert len(calls) == 1
+    admin._measured["at"] -= admin.MIN_REFRESH_SECONDS + 1
+    admin._measure_bucket(True)
+    assert len(calls) == 2
+
+
+def test_failed_measurement_serves_the_last_good_value(monkeypatch, clean_measure):
+    good = {"total_bytes": 7, "objects": 1, "staging_bytes": 0, "users_bytes": 7, "truncated": False}
+    admin._measured.update(at=-10_000.0, data=good)  # long expired
+
+    def boom(*, max_objects):
+        raise admin.storage.StorageError("down")
+
+    monkeypatch.setattr(admin.storage, "bucket_usage", boom)
+    data, problem = admin._measure_bucket(False)
+    assert data == good and problem == "unavailable"
+
+
+def test_unconfigured_storage_is_reported_not_an_error(monkeypatch, clean_measure):
+    def missing(*, max_objects):
+        raise admin.storage.StorageNotConfiguredError("x")
+
+    monkeypatch.setattr(admin.storage, "bucket_usage", missing)
+    assert admin._measure_bucket(False) == (None, "not_configured")
+
+
+def test_bucket_usage_sums_sizes_by_prefix(monkeypatch):
+    from app import storage
+
+    class Pager:
+        def paginate(self, **kw):
+            yield {"Contents": [
+                {"Key": "staging/u/j/clip-1.mp4", "Size": 100},
+                {"Key": "users/u/videos/v.mp4", "Size": 40},
+                {"Key": "other/x", "Size": 5},
+            ]}
+
+    class Client:
+        def get_paginator(self, name):
+            return Pager()
+
+    monkeypatch.setattr(storage, "get_client", lambda: Client())
+    monkeypatch.setattr(storage, "get_bucket", lambda: "b")
+    assert storage.bucket_usage(max_objects=10) == {
+        "total_bytes": 145, "objects": 3, "staging_bytes": 100, "users_bytes": 40, "truncated": False,
+    }
+    assert storage.bucket_usage(max_objects=2)["truncated"] is True
+
+
+def test_storage_endpoint_reports_capacity_and_remaining(use_conn, me, monkeypatch, clean_measure):
+    monkeypatch.setattr(
+        admin.storage, "bucket_usage",
+        lambda *, max_objects: {"total_bytes": 4 * 1024**3, "objects": 9, "staging_bytes": 0,
+                                "users_bytes": 4 * 1024**3, "truncated": False},
+    )
+    body = TestClient(app).get("/api/v1/admin/storage").json()
+    assert body["capacity_bytes"] == 5 * 1024**3
+    assert body["used_source"] == "measured" and body["level"] == "warn"
+    assert body["remaining_bytes"] == 1024**3
+    assert not [k for k in walk_keys(body) if k.lower() in FORBIDDEN]

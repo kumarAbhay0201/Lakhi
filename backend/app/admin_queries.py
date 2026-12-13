@@ -360,6 +360,38 @@ def health(conn: psycopg.Connection, *, stale_seconds: int, window_seconds: int)
     return {**row, "videos_pending_delete": deleting["n"]}
 
 
+def storage_tracked(conn: psycopg.Connection) -> Row:
+    """What the database believes is stored (no storage API call)."""
+    videos = conn.execute(
+        """
+        SELECT count(*) AS videos_count, COALESCE(sum(size_bytes), 0)::bigint AS videos_bytes
+        FROM videos WHERE status IN ('ready', 'deleting')
+        """
+    ).fetchone()
+    staged = conn.execute(
+        """
+        SELECT COALESCE(sum(i.size_bytes), 0)::bigint AS staged_bytes
+        FROM edit_job_inputs i JOIN edit_jobs j ON j.id = i.edit_job_id
+        WHERE j.status IN ('queued', 'processing')
+        """
+    ).fetchone()
+    pending = conn.execute(
+        """
+        SELECT COALESCE(sum((x ->> 'size_bytes')::bigint), 0)::bigint AS pending_bytes
+        FROM edit_jobs j, jsonb_array_elements(j.options -> 'inputs') x
+        WHERE j.status = 'awaiting_upload'
+        """
+    ).fetchone()
+    assert videos and staged and pending
+    total = videos["videos_bytes"] + staged["staged_bytes"]
+    return {
+        **videos,
+        **staged,
+        "pending_declared_bytes": pending["pending_bytes"],
+        "total_bytes": total,
+    }
+
+
 # ------------------------------------------------------------------------- waiting list
 
 WAITING_FILTERS = ("pending", "approved", "active", "suspended", "not_signed_in")
