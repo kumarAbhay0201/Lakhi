@@ -9,9 +9,12 @@ Monorepo foundation for a Next.js frontend and a FastAPI backend.
 ├── api/                 # Vercel Python entrypoint
 ├── backend/
 │   ├── app/             # FastAPI application package
+│   ├── migrations/      # SQL schema migrations for Neon Postgres
+│   ├── tests/
 │   ├── requirements.txt
 │   └── pyproject.toml
 ├── frontend/            # Next.js application
+├── research/            # Design notes and research (DB design, video pipeline plan)
 ├── .env.example
 ├── package.json         # Root workspace scripts
 └── vercel.json          # Backend Vercel routing
@@ -72,7 +75,7 @@ The frontend is available at `http://localhost:3000`.
 
 The app uses a single Neon project for Postgres, authentication and (later) file
 storage. The schema lives in `backend/migrations/` and is described in
-`DB-understadning.md`.
+`research/DB-understadning.md`.
 
 1. Apply `backend/migrations/0001_init.sql` to your Neon branch (the SQL editor,
    `psql`, or the Neon MCP server). Use a non-production branch first.
