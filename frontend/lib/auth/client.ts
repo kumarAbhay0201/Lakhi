@@ -4,9 +4,18 @@ import { createAuthClient } from "@neon/auth/next";
 
 export const authClient = createAuthClient();
 
-/** Short-lived (15 min) JWT for calling the FastAPI backend, or null if signed out. */
+/**
+ * Short-lived (15 min) JWT for calling the FastAPI backend, or null if signed out.
+ *
+ * `disableCookieCache` is required: when the auth proxy answers from its cached
+ * session_data cookie it omits the `set-auth-jwt` header, so `session.token`
+ * would be the opaque session token instead of a JWT and the backend would
+ * reject it with a 401.
+ */
 export async function getBackendToken(): Promise<string | null> {
-  const { data, error } = await authClient.getSession();
+  const { data, error } = await authClient.getSession({
+    query: { disableCookieCache: true },
+  });
   if (error) throw error;
   return data?.session.token ?? null;
 }
