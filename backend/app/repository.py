@@ -136,6 +136,23 @@ def count_recent_jobs(conn: psycopg.Connection, user_id: UUID, *, seconds: int) 
     return row["n"]
 
 
+# One definition of "this job uses quota", shared by the job API and the admin panel
+# so the two can never disagree. Alias the edit_jobs table as `j`.
+QUOTA_COUNTS_SQL = """(
+    (j.status = 'succeeded' AND j.finished_at >= %(period_start)s)
+    OR j.status IN ('queued', 'processing')
+    OR (j.status = 'awaiting_upload'
+        AND j.created_at > now() - make_interval(secs => %(window)s))
+)"""
+
+# A job that still holds resources (same rule as count_open_jobs).
+OPEN_JOB_SQL = """(
+    j.status IN ('queued', 'processing')
+    OR (j.status = 'awaiting_upload'
+        AND j.created_at > now() - make_interval(secs => %(window)s))
+)"""
+
+
 def count_quota_used(
     conn: psycopg.Connection,
     user_id: UUID,
@@ -146,16 +163,16 @@ def count_quota_used(
 ) -> int:
     """Successful jobs this period plus jobs in flight (reserved so parallel requests cannot overshoot)."""
     row = conn.execute(
-        """
-        SELECT count(*) AS n FROM edit_jobs
-        WHERE user_id = %s AND feature_code = %s AND (
-            (status = 'succeeded' AND finished_at >= %s)
-            OR status IN ('queued', 'processing')
-            OR (status = 'awaiting_upload'
-                AND created_at > now() - make_interval(secs => %s))
-        )
+        f"""
+        SELECT count(*) AS n FROM edit_jobs j
+        WHERE j.user_id = %(user_id)s AND j.feature_code = %(feature)s AND {QUOTA_COUNTS_SQL}
         """,
-        (user_id, feature_code, period_start, window_seconds),
+        {
+            "user_id": user_id,
+            "feature": feature_code,
+            "period_start": period_start,
+            "window": window_seconds,
+        },
     ).fetchone()
     assert row is not None
     return row["n"]

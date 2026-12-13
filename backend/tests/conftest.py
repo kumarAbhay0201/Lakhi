@@ -26,9 +26,9 @@ def use_conn(db_conn, monkeypatch):
     def fake_connection():
         yield db_conn
 
-    from app import jobs, library, maintenance
+    from app import admin, jobs, library, maintenance
 
-    for module in (jobs, library, maintenance):
+    for module in (admin, jobs, library, maintenance):
         monkeypatch.setattr(module, "connection", fake_connection)
     return db_conn
 
