@@ -1,4 +1,4 @@
--- 0001_init: application schema for Sublimer (see DB-understadning.md).
+-- 0001_init: application schema for Sublimer (see research/DB-understadning.md).
 -- app_users.id is the Neon Auth user id (neon_auth."user".id, uuid). It is an
 -- application-level link, deliberately not a foreign key, so this schema does
 -- not depend on the neon_auth schema's internals.
