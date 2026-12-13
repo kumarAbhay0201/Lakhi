@@ -34,3 +34,5 @@ frontend/app/Dark Theme Creator Branding Board.png
 
 # Local deployment/build output
 .vercel/
+.vercel
+.env*
