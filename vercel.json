@@ -12,6 +12,12 @@
   },
   "rewrites": [
     {
+      "source": "/api/v1/waiting-list/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
       "source": "/(.*)",
       "destination": {
         "service": "frontend"
