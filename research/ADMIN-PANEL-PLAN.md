@@ -278,3 +278,19 @@ Details: [`ADMIN-DB-JWT-EXECUTION-PLAN.md`](ADMIN-DB-JWT-EXECUTION-PLAN.md).
 - Should super admins be exempt from monthly quota for testing, or should they test with a separate account?
 - Turn off email + password sign-up on Neon Auth now, or after the panel ships?
 - Should "approve" also send an email? (No mail service exists; today you tell people to sign in.)
+
+## 12. Build status (2026-12-14, Phases B and C)
+
+Built on `dev`, not yet merged: all read endpoints, approve / bulk approve / pre-approve, a storage monitor, and the
+`/admin` pages (overview, users, user detail, waiting list, jobs and activity, health and storage, audit).
+
+- **Storage capacity.** Neon's S3 API cannot report plan capacity. The panel measures the bucket by listing it (cached
+  5 minutes; a forced refresh is limited to once per 30 s), cross-checks the database's own totals, and compares both
+  with `STORAGE_CAPACITY_BYTES` (default 5 GiB, the Neon Free figure). **Set it to your plan's allowance.** Neon
+  soft-deletes objects, so the billed figure may be higher than the panel shows.
+- **Auto refresh.** Off / 30 s / 1 min (default) / 5 min, remembered in the browser, paused while the tab is hidden.
+- **Rate limits** are per process (a brake, not a hard cap on serverless).
+- **Verified:** 129 backend tests pass; 43 database tests only run with `TEST_DATABASE_URL` on a non-production branch
+  and have **not** been run yet. The approval, pre-approve, waiting-list and audit SQL was run on `dev` in a rolled-back transaction.
+- **Smoke test:** `python scripts/smoke_admin.py <site url>` (add `ADMIN_TOKEN` / `NONADMIN_TOKEN` env for signed-in checks).
+- Not built: quota reset, plan changes, invite emails (Phase E).
