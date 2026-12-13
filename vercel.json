@@ -18,6 +18,36 @@
       }
     },
     {
+      "source": "/api/v1/jobs",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/api/v1/jobs/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/api/v1/videos",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/api/v1/videos/([^/]+)/download",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/api/v1/admin/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
       "source": "/(.*)",
       "destination": {
         "service": "frontend"

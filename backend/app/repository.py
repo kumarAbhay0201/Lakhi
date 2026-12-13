@@ -9,6 +9,7 @@ from typing import Any
 from uuid import UUID
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 Row = dict[str, Any]
 
@@ -23,14 +24,24 @@ def upsert_app_user(
     """Create the profile for an authenticated user, or refresh its email/name."""
     row = conn.execute(
         """
-        INSERT INTO app_users (id, email, display_name)
-        VALUES (%s, %s, %s)
+        INSERT INTO app_users (id, email, display_name, access_status)
+        VALUES (
+            %(id)s, %(email)s, %(name)s,
+            -- Only a pre-approved email on a verified Google account starts active.
+            CASE WHEN EXISTS (SELECT 1 FROM waiting_list w
+                              WHERE lower(w.email) = %(email)s AND w.approved_at IS NOT NULL)
+                  AND EXISTS (SELECT 1 FROM neon_auth."user" nu
+                              WHERE nu.id = %(id)s AND nu."emailVerified" = true)
+                  AND EXISTS (SELECT 1 FROM neon_auth.account a
+                              WHERE a."userId" = %(id)s AND a."providerId" = 'google')
+                 THEN 'active' ELSE 'waitlist' END
+        )
         ON CONFLICT (id) DO UPDATE
             SET email = EXCLUDED.email,
                 display_name = COALESCE(EXCLUDED.display_name, app_users.display_name)
         RETURNING *
         """,
-        (user_id, email.strip().lower(), display_name),
+        {"id": user_id, "email": email.strip().lower(), "name": display_name},
     ).fetchone()
     assert row is not None
     return row
@@ -81,3 +92,384 @@ def add_to_waiting_list(
     if existing is None:
         raise RuntimeError("Waiting-list insert conflicted but no existing row was found.")
     return existing, False
+
+
+# --------------------------------------------------------------------------- jobs
+
+OPEN_STATUSES = ("awaiting_upload", "queued", "processing")
+
+
+def lock_user(conn: psycopg.Connection, user_id: UUID) -> Row:
+    """Serialise per-user decisions (quota, retention) by locking the profile row."""
+    row = conn.execute("SELECT * FROM app_users WHERE id = %s FOR UPDATE", (user_id,)).fetchone()
+    if row is None:
+        raise LookupError("user profile not found")
+    return row
+
+
+def count_open_jobs(conn: psycopg.Connection, user_id: UUID, *, window_seconds: int) -> int:
+    """Jobs that are still using resources. Expired, never-started uploads do not count."""
+    row = conn.execute(
+        """
+        SELECT count(*) AS n FROM edit_jobs
+        WHERE user_id = %s AND (
+            status IN ('queued', 'processing')
+            OR (status = 'awaiting_upload'
+                AND created_at > now() - make_interval(secs => %s))
+        )
+        """,
+        (user_id, window_seconds),
+    ).fetchone()
+    assert row is not None
+    return row["n"]
+
+
+def count_recent_jobs(conn: psycopg.Connection, user_id: UUID, *, seconds: int) -> int:
+    row = conn.execute(
+        """
+        SELECT count(*) AS n FROM edit_jobs
+        WHERE user_id = %s AND created_at > now() - make_interval(secs => %s)
+        """,
+        (user_id, seconds),
+    ).fetchone()
+    assert row is not None
+    return row["n"]
+
+
+def count_quota_used(
+    conn: psycopg.Connection,
+    user_id: UUID,
+    feature_code: str,
+    *,
+    period_start: Any,
+    window_seconds: int,
+) -> int:
+    """Successful jobs this period plus jobs in flight (reserved so parallel requests cannot overshoot)."""
+    row = conn.execute(
+        """
+        SELECT count(*) AS n FROM edit_jobs
+        WHERE user_id = %s AND feature_code = %s AND (
+            (status = 'succeeded' AND finished_at >= %s)
+            OR status IN ('queued', 'processing')
+            OR (status = 'awaiting_upload'
+                AND created_at > now() - make_interval(secs => %s))
+        )
+        """,
+        (user_id, feature_code, period_start, window_seconds),
+    ).fetchone()
+    assert row is not None
+    return row["n"]
+
+
+def insert_job(
+    conn: psycopg.Connection,
+    *,
+    job_id: UUID,
+    user_id: UUID,
+    feature_code: str,
+    options: dict[str, Any],
+) -> Row:
+
+    row = conn.execute(
+        """
+        INSERT INTO edit_jobs (id, user_id, feature_code, status, options)
+        VALUES (%s, %s, %s, 'awaiting_upload', %s)
+        RETURNING *
+        """,
+        (job_id, user_id, feature_code, Jsonb(options)),
+    ).fetchone()
+    assert row is not None
+    return row
+
+
+def get_job(conn: psycopg.Connection, job_id: UUID, user_id: UUID) -> Row | None:
+    """Ownership is part of the query: another user's job looks like a missing one."""
+    return conn.execute(
+        "SELECT * FROM edit_jobs WHERE id = %s AND user_id = %s", (job_id, user_id)
+    ).fetchone()
+
+
+def register_inputs_and_queue(
+    conn: psycopg.Connection,
+    *,
+    job_id: UUID,
+    user_id: UUID,
+    inputs: list[dict[str, Any]],
+    window_seconds: int,
+) -> bool:
+    """Record verified uploads and move the job to `queued`. False if it is no longer eligible."""
+    updated = conn.execute(
+        """
+        UPDATE edit_jobs SET status = 'queued'
+        WHERE id = %s AND user_id = %s AND status = 'awaiting_upload'
+          AND created_at > now() - make_interval(secs => %s)
+        """,
+        (job_id, user_id, window_seconds),
+    )
+    if updated.rowcount != 1:
+        return False
+    for item in inputs:
+        conn.execute(
+            """
+            INSERT INTO edit_job_inputs
+                (edit_job_id, user_id, input_type, clip_number, bucket_name, object_key,
+                 filename, content_type, size_bytes)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                job_id,
+                user_id,
+                item["input_type"],
+                item["clip_number"],
+                item["bucket_name"],
+                item["object_key"],
+                item["filename"],
+                item["content_type"],
+                item["size_bytes"],
+            ),
+        )
+    return True
+
+
+def cancel_job(conn: psycopg.Connection, job_id: UUID, user_id: UUID) -> Row | None:
+    """Cancel an open job. Returns the row, or None if it was not open."""
+    return conn.execute(
+        """
+        UPDATE edit_jobs
+        SET status = 'cancelled', error_code = 'cancelled_by_user', finished_at = now()
+        WHERE id = %s AND user_id = %s AND status IN ('awaiting_upload', 'queued', 'processing')
+        RETURNING *
+        """,
+        (job_id, user_id),
+    ).fetchone()
+
+
+# ---------------------------------------------------------------- worker primitives
+
+
+def claim_next_job(conn: psycopg.Connection, worker_id: str) -> Row | None:
+    """Atomically take the oldest queued job. Safe with several workers."""
+    return conn.execute(
+        """
+        UPDATE edit_jobs
+        SET status = 'processing', stage = 'validating', worker_id = %s,
+            heartbeat_at = now(), started_at = COALESCE(started_at, now()),
+            attempt_count = attempt_count + 1
+        WHERE id = (
+            SELECT id FROM edit_jobs WHERE status = 'queued'
+            ORDER BY created_at
+            FOR UPDATE SKIP LOCKED
+            LIMIT 1
+        )
+        RETURNING *
+        """,
+        (worker_id,),
+    ).fetchone()
+
+
+def heartbeat(
+    conn: psycopg.Connection, job_id: UUID, worker_id: str, stage: str | None = None
+) -> bool:
+    """Prove liveness. False means the job was cancelled or reassigned: stop working."""
+    result = conn.execute(
+        """
+        UPDATE edit_jobs SET heartbeat_at = now(), stage = COALESCE(%s, stage)
+        WHERE id = %s AND worker_id = %s AND status = 'processing'
+        """,
+        (stage, job_id, worker_id),
+    )
+    return result.rowcount == 1
+
+
+def fail_job(conn: psycopg.Connection, job_id: UUID, worker_id: str, error_code: str) -> bool:
+    result = conn.execute(
+        """
+        UPDATE edit_jobs SET status = 'failed', error_code = %s, finished_at = now()
+        WHERE id = %s AND worker_id = %s AND status = 'processing'
+        """,
+        (error_code, job_id, worker_id),
+    )
+    return result.rowcount == 1
+
+
+def requeue_or_fail_stale(
+    conn: psycopg.Connection, *, stale_seconds: int, max_attempts: int
+) -> list[Row]:
+    """Jobs whose worker stopped heartbeating go back to the queue, or fail after max attempts."""
+    return conn.execute(
+        """
+        UPDATE edit_jobs
+        SET status = CASE WHEN attempt_count >= %(max)s THEN 'failed' ELSE 'queued' END,
+            error_code = CASE WHEN attempt_count >= %(max)s THEN 'worker_timeout' END,
+            finished_at = CASE WHEN attempt_count >= %(max)s THEN now() END,
+            worker_id = NULL, heartbeat_at = NULL, stage = NULL
+        WHERE status = 'processing'
+          AND heartbeat_at < now() - make_interval(secs => %(stale)s)
+        RETURNING id, user_id, status
+        """,
+        {"max": max_attempts, "stale": stale_seconds},
+    ).fetchall()
+
+
+def list_expired_uploads(
+    conn: psycopg.Connection, *, window_seconds: int, limit: int
+) -> list[Row]:
+    return conn.execute(
+        """
+        SELECT id, user_id FROM edit_jobs
+        WHERE status = 'awaiting_upload'
+          AND created_at <= now() - make_interval(secs => %s)
+        ORDER BY created_at LIMIT %s
+        """,
+        (window_seconds, limit),
+    ).fetchall()
+
+
+def expire_upload(conn: psycopg.Connection, job_id: UUID) -> bool:
+    result = conn.execute(
+        """
+        UPDATE edit_jobs SET status = 'cancelled', error_code = 'upload_expired', finished_at = now()
+        WHERE id = %s AND status = 'awaiting_upload'
+        """,
+        (job_id,),
+    )
+    return result.rowcount == 1
+
+
+def job_ids_in_status(conn: psycopg.Connection, job_ids: list[UUID], statuses: tuple[str, ...]) -> set[UUID]:
+    if not job_ids:
+        return set()
+    rows = conn.execute(
+        "SELECT id FROM edit_jobs WHERE id = ANY(%s) AND status = ANY(%s)",
+        (job_ids, list(statuses)),
+    ).fetchall()
+    return {row["id"] for row in rows}
+
+
+# --------------------------------------------------------------- finished videos
+
+
+def finalize_job(
+    conn: psycopg.Connection,
+    *,
+    job_id: UUID,
+    user_id: UUID,
+    video_id: UUID,
+    bucket_name: str,
+    object_key: str,
+    filename: str,
+    size_bytes: int,
+    duration_ms: int,
+    width: int,
+    height: int,
+    keep: int = 5,
+) -> list[Row]:
+    """Mark the job succeeded, save the video and demote all but the newest `keep`.
+
+    Runs under the per-user row lock so two finishing jobs cannot both decide
+    there is room. Returns the videos now `deleting`: the caller deletes their
+    objects, then calls `delete_video_row` for each one that storage confirmed.
+    """
+    lock_user(conn, user_id)
+    done = conn.execute(
+        """
+        UPDATE edit_jobs SET status = 'succeeded', stage = NULL, finished_at = now()
+        WHERE id = %s AND user_id = %s AND status = 'processing'
+        """,
+        (job_id, user_id),
+    )
+    if done.rowcount != 1:
+        raise LookupError("job is not processing")
+    conn.execute(
+        """
+        INSERT INTO videos (id, user_id, edit_job_id, bucket_name, object_key, filename,
+                            content_type, size_bytes, duration_ms, width, height)
+        VALUES (%s, %s, %s, %s, %s, %s, 'video/mp4', %s, %s, %s, %s)
+        """,
+        (video_id, user_id, job_id, bucket_name, object_key, filename, size_bytes,
+         duration_ms, width, height),
+    )
+    return conn.execute(
+        """
+        UPDATE videos SET status = 'deleting'
+        WHERE id IN (
+            SELECT id FROM videos WHERE user_id = %s AND status = 'ready'
+            ORDER BY created_at DESC, id DESC
+            OFFSET %s
+        )
+        RETURNING id, bucket_name, object_key
+        """,
+        (user_id, keep),
+    ).fetchall()
+
+
+def list_deleting_videos(conn: psycopg.Connection, *, limit: int) -> list[Row]:
+    return conn.execute(
+        "SELECT id, bucket_name, object_key FROM videos WHERE status = 'deleting' "
+        "ORDER BY created_at LIMIT %s",
+        (limit,),
+    ).fetchall()
+
+
+def delete_video_row(conn: psycopg.Connection, video_id: UUID) -> None:
+    """Only after storage confirmed the object is gone."""
+    conn.execute("DELETE FROM videos WHERE id = %s AND status = 'deleting'", (video_id,))
+
+
+def list_ready_videos(conn: psycopg.Connection, user_id: UUID, *, limit: int = 5) -> list[Row]:
+    return conn.execute(
+        """
+        SELECT id, filename, size_bytes, duration_ms, width, height, created_at
+        FROM videos WHERE user_id = %s AND status = 'ready'
+        ORDER BY created_at DESC, id DESC LIMIT %s
+        """,
+        (user_id, limit),
+    ).fetchall()
+
+
+def get_ready_video(conn: psycopg.Connection, video_id: UUID, user_id: UUID) -> Row | None:
+    return conn.execute(
+        "SELECT * FROM videos WHERE id = %s AND user_id = %s AND status = 'ready'",
+        (video_id, user_id),
+    ).fetchone()
+
+
+def get_video_for_job(conn: psycopg.Connection, job_id: UUID, user_id: UUID) -> Row | None:
+    return conn.execute(
+        "SELECT id FROM videos WHERE edit_job_id = %s AND user_id = %s AND status = 'ready'",
+        (job_id, user_id),
+    ).fetchone()
+
+
+# ---------------------------------------------------------------- admin and access
+
+
+def get_admin_role(conn: psycopg.Connection, user_id: UUID) -> str | None:
+    """The user's active admin role, or None. Read on every admin request (never from the token)."""
+    row = conn.execute(
+        "SELECT role FROM app_admins WHERE user_id = %s AND revoked_at IS NULL", (user_id,)
+    ).fetchone()
+    return row["role"] if row else None
+
+
+def get_access_status(conn: psycopg.Connection, user_id: UUID) -> str | None:
+    row = conn.execute("SELECT access_status FROM app_users WHERE id = %s", (user_id,)).fetchone()
+    return row["access_status"] if row else None
+
+
+def log_admin_action(
+    conn: psycopg.Connection,
+    *,
+    admin_id: UUID,
+    action: str,
+    target_user_id: UUID | None = None,
+    details: dict | None = None,
+) -> None:
+    """Record an admin action. Call inside the same transaction as the action itself."""
+    conn.execute(
+        """
+        INSERT INTO admin_audit_log (admin_id, action, target_user_id, details)
+        VALUES (%s, %s, %s, %s)
+        """,
+        (admin_id, action, target_user_id, Jsonb(details or {})),
+    )
