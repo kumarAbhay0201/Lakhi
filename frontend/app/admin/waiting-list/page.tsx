@@ -7,7 +7,7 @@ import { formatDate } from "../../../lib/admin/format";
 import type { AccessResult, Page, WaitingRow } from "../../../lib/admin/types";
 import { useAdminData } from "../../../lib/admin/useAdminData";
 import { useAdmin } from "../AdminShell";
-import { AccessBadge, Badge, ConfirmDialog, Notice, PageHeader, Pagination, useDebounced } from "../components";
+import { AccessActionButton, AccessBadge, Badge, ConfirmDialog, Notice, PageHeader, Pagination, useDebounced } from "../components";
 
 const PAGE_SIZE = 25;
 type Confirm = { kind: "bulk"; rows: WaitingRow[] } | { kind: "one"; row: WaitingRow } | { kind: "email"; email: string };
@@ -132,7 +132,16 @@ export default function WaitingListPage() {
                     {canWrite ? (
                       <td>
                         {approvable(r) ? <button className="admin-button" onClick={() => setConfirm({ kind: "one", row: r })}>Approve</button>
-                          : r.user_id && r.access_status !== "active" && !r.can_activate ? <span className="admin-muted">needs verified Google</span> : null}
+                          : r.user_id && r.access_status === "active" ? (
+                            <AccessActionButton
+                              userId={r.user_id}
+                              email={r.email}
+                              to="waitlist"
+                              onResult={(ok, text) => { setMessage({ ok, text }); list.reload(); }}
+                            >
+                              Move to waiting list
+                            </AccessActionButton>
+                          ) : r.user_id && r.access_status !== "active" && !r.can_activate ? <span className="admin-muted">needs verified Google</span> : null}
                       </td>
                     ) : null}
                   </tr>
