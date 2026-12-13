@@ -217,3 +217,80 @@ Please decide whether you want the quota-reset action in Phase E, or prefer test
 - A list page that counts quota per user can get slow with many users: one grouped query per page, indexes, hard page cap.
 - Panel polling can keep the Neon database awake and cost compute hours: refresh manually except the health page.
 - If the worker is not built, "activity" shows jobs that stay `queued`; the panel will make that obvious rather than hide it.
+
+## 11. Build notes (added 2026-12-14, after Phase A shipped)
+
+**Status.** Phase A and the database half of Phase D are done and live on production: migrations `0002` and `0003`
+are on Neon `main`, `workwithkumarabhay@gmail.com` is `super_admin` and `active`, `require_admin` /
+`require_super_admin` and `GET /api/v1/admin/me` are deployed, and job creation needs `access_status = 'active'`.
+This **supersedes section 2** (the `0002` and "who is admin" prerequisites). Do not re-run
+`backend/migrations/bootstrap_super_admin.sql`; it is a one-off. The next free migration number is **`0004`**.
+Details: [`ADMIN-DB-JWT-EXECUTION-PLAN.md`](ADMIN-DB-JWT-EXECUTION-PLAN.md).
+
+**Gaps to close in Phase B (approve endpoints)**
+1. **Activating an existing user.** On first sign-in, `upsert_app_user` only sets `active` for a *new* row. So a
+   pre-approved email whose account **already exists** stays `waitlist`. The pre-approve endpoint must also
+   `UPDATE app_users SET access_status='active'` for a matching user, under the same rule as the sign-in path:
+   verified email **and** a Google row in `neon_auth.account`. Do not activate on email text alone.
+2. **Every approve/suspend call** sets `access_changed_at` and `access_changed_by`, writes one `admin_audit_log` row
+   (before and after) in the **same transaction**, and treats "already in that state" as a no-op.
+3. **Plan choice at approval** (`free`/`pro`) is a plan change; the plan lists it as decision 8b. Decide before building.
+4. `require_super_admin` exists but has no caller yet. It answers **404** to a plain `admin`, so the UI must use
+   `/admin/me` to hide write buttons; do not rely on the 404 to explain itself.
+5. **Block self-suspension** and suspending the last super admin in the endpoint, with a clear 409, even though the
+   database trigger also stops the last-super-admin case.
+
+**Data facts the queries need**
+- Join users to Neon Auth on `neon_auth."user".id = app_users.id`: `"emailVerified"`, `banned`, and the sign-in
+  method from `neon_auth.account."providerId"` (`google` or `credential`).
+- **Email + password sign-up is still enabled** on Neon Auth. Show the provider and a verified badge in the users and
+  waiting-list tables so a password-only account is obvious, and never approve one by default.
+- Quota numbers must come from `plans.monthly_quota` and `repository.count_quota_used` (the same code the job API
+  uses). The monthly period is UTC; `jobs._period_start()` is the helper.
+- "Last seen": check `neon_auth.session` before promising it; verify the columns on a real row first.
+- Admin responses carry `Cache-Control: no-store` (done for `/me`; copy the pattern).
+
+**Security checklist for the new endpoints**
+- Every route depends on `require_admin` (reads) or `require_super_admin` (writes). No route trusts a role from the
+  token or the browser. A test must prove a revoked admin gets 404 on the next request (see `tests/test_admin.py`).
+- Audit a super admin's view of a single user (`view_user`), per the plan; list pages are not logged.
+- Cap page size at 100, allow-list sort and filter columns, and never pass free text into SQL (parameters only).
+- Admin responses must not include object keys, signed URLs or other users' emails outside the users list.
+- Add rate limiting to admin routes (none exists yet) and consider asking a super admin to have signed in recently
+  before a write.
+- The `/admin` pages are only a convenience; the 404 from the backend is the real gate.
+
+**Frontend**
+- Use the existing `getBackendToken()` (it fetches an uncached session; a cached one returns an opaque token and the
+  backend answers 401). Keep the token out of URLs and logs.
+- The browser reaches the backend through the `/api/v1/admin/(.*)` rewrite already in `vercel.json`. The Next.js route
+  `/admin` is separate; a new backend path under `/api/v1/admin/` needs no new rewrite.
+- Set `noindex`, do not link `/admin` from the public site, and render nothing admin-related until `/admin/me` succeeds.
+
+**Testing and workflow**
+- Database tests skip unless `TEST_DATABASE_URL` points at a **non-production** branch (Neon `dev`); run them there.
+  The last-super-admin trigger test skips automatically if that branch already has a super admin.
+- Schema changes: add `backend/migrations/0004_*.sql`, apply to `dev`, test (end any hand-run SQL batch with `ROLLBACK`),
+  then ask before touching `main`. Bring database problems back to the database chat.
+- Do not edit production rows by hand to "reset" a quota; the plan's Phase E adds a logged action for that.
+
+**Questions still open**
+- Should super admins be exempt from monthly quota for testing, or should they test with a separate account?
+- Turn off email + password sign-up on Neon Auth now, or after the panel ships?
+- Should "approve" also send an email? (No mail service exists; today you tell people to sign in.)
+
+## 12. Build status (2026-12-14, Phases B and C)
+
+Built on `dev`, not yet merged: all read endpoints, approve / bulk approve / pre-approve, a storage monitor, and the
+`/admin` pages (overview, users, user detail, waiting list, jobs and activity, health and storage, audit).
+
+- **Storage capacity.** Neon's S3 API cannot report plan capacity. The panel measures the bucket by listing it (cached
+  5 minutes; a forced refresh is limited to once per 30 s), cross-checks the database's own totals, and compares both
+  with `STORAGE_CAPACITY_BYTES` (default 5 GiB, the Neon Free figure). **Set it to your plan's allowance.** Neon
+  soft-deletes objects, so the billed figure may be higher than the panel shows.
+- **Auto refresh.** Off / 30 s / 1 min (default) / 5 min, remembered in the browser, paused while the tab is hidden.
+- **Rate limits** are per process (a brake, not a hard cap on serverless).
+- **Verified:** 129 backend tests pass; 43 database tests only run with `TEST_DATABASE_URL` on a non-production branch
+  and have **not** been run yet. The approval, pre-approve, waiting-list and audit SQL was run on `dev` in a rolled-back transaction.
+- **Smoke test:** `python scripts/smoke_admin.py <site url>` (add `ADMIN_TOKEN` / `NONADMIN_TOKEN` env for signed-in checks).
+- Not built: quota reset, plan changes, invite emails (Phase E).

@@ -158,3 +158,32 @@ def list_objects(prefix: str, *, limit: int = 1000) -> list[dict[str, Any]]:
     except ClientError as exc:
         raise StorageError("could not list objects") from exc
     return found
+
+
+def bucket_usage(*, max_objects: int) -> dict[str, Any]:
+    """Total bytes and object count in the bucket, split into staging and saved videos.
+
+    Reads at most `max_objects` listing entries (1000 per request); `truncated` is
+    true if the bucket had more, in which case the numbers are a lower bound.
+    """
+    client, bucket = get_client(), get_bucket()
+    totals = {"total_bytes": 0, "objects": 0, "staging_bytes": 0, "users_bytes": 0}
+    truncated = False
+    try:
+        for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):
+            for obj in page.get("Contents", []):
+                if totals["objects"] >= max_objects:
+                    truncated = True
+                    break
+                size = int(obj["Size"])
+                totals["objects"] += 1
+                totals["total_bytes"] += size
+                if obj["Key"].startswith("staging/"):
+                    totals["staging_bytes"] += size
+                elif obj["Key"].startswith("users/"):
+                    totals["users_bytes"] += size
+            if truncated:
+                break
+    except ClientError as exc:
+        raise StorageError("could not measure storage") from exc
+    return {**totals, "truncated": truncated}
