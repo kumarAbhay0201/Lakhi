@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AdminApiError, adminFetch } from "../../lib/admin/api";
 import { formatBytes, formatDate, label, percent } from "../../lib/admin/format";
-import type { Access, StorageInfo } from "../../lib/admin/types";
+import type { Access, AccessResult, StorageInfo } from "../../lib/admin/types";
 
 export function PageHeader({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
@@ -107,6 +108,52 @@ export function ConfirmDialog({
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * One-click access change for a row (e.g. send an active user back to the waiting list).
+ * Asks for confirmation, calls the backend (which audits it), then reports the outcome.
+ */
+export function AccessActionButton({
+  userId, email, to, children, onResult,
+}: {
+  userId: string;
+  email: string;
+  to: Access;
+  children: React.ReactNode;
+  onResult: (ok: boolean, text: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function run() {
+    setBusy(true);
+    try {
+      const result = await adminFetch<AccessResult>(`/users/${userId}/access`, { method: "POST", body: { status: to } });
+      onResult(true, result.changed ? `${email} is now ${label(to)}.` : `${email} was already ${label(to)}.`);
+    } catch (error) {
+      onResult(false, error instanceof AdminApiError ? error.message : "Could not change access.");
+    } finally {
+      setBusy(false);
+      setOpen(false);
+    }
+  }
+
+  return (
+    <>
+      <button className="admin-button" onClick={() => setOpen(true)}>{children}</button>
+      {open ? (
+        <ConfirmDialog title={`${children}?`} confirmLabel="Confirm" busy={busy} onConfirm={run} onCancel={() => setOpen(false)}>
+          <p>{email}</p>
+          <p className="admin-muted">
+            {to === "waitlist"
+              ? "They go back to the waiting list and cannot start new jobs. Files and past jobs are kept."
+              : `Access changes to ${label(to)}.`}{" "}Recorded in the audit log.
+          </p>
+        </ConfirmDialog>
+      ) : null}
+    </>
   );
 }
 

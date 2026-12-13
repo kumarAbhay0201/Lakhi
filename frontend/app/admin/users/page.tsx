@@ -5,11 +5,14 @@ import { useEffect, useState } from "react";
 import { formatAgo, formatDate } from "../../../lib/admin/format";
 import type { UsersResponse } from "../../../lib/admin/types";
 import { useAdminData } from "../../../lib/admin/useAdminData";
-import { AccessBadge, Badge, Notice, PageHeader, Pagination, QuotaBar, useDebounced } from "../components";
+import { useAdmin } from "../AdminShell";
+import { AccessActionButton, AccessBadge, Badge, Notice, PageHeader, Pagination, QuotaBar, useDebounced } from "../components";
 
 const PAGE_SIZE = 25;
 
 export default function UsersPage() {
+  const { role } = useAdmin();
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [search, setSearch] = useState("");
   const [plan, setPlan] = useState("");
   const [access, setAccess] = useState("");
@@ -44,6 +47,7 @@ export default function UsersPage() {
         </select>
         <button className="admin-button" onClick={() => setOrder(order === "desc" ? "asc" : "desc")}>{order === "desc" ? "↓ Newest first" : "↑ Oldest first"}</button>
       </div>
+      {message ? <p className={`admin-note ${message.ok ? "admin-note-ok" : "admin-note-error"}`} role="status">{message.text}</p> : null}
       <Notice error={users.error} loading={users.loading} empty={!data} />
       {data ? (
         <>
@@ -51,7 +55,7 @@ export default function UsersPage() {
           <div className="admin-table-wrap">
             <table className="admin-table">
               <thead>
-                <tr><th>User</th><th>Plan</th><th>Access</th><th>Auto-caption quota</th><th>Open</th><th>Videos</th><th>Sign-in</th><th>Last sign-in</th><th>Joined</th></tr>
+                <tr><th>User</th><th>Plan</th><th>Access</th><th>Auto-caption quota</th><th>Open</th><th>Videos</th><th>Sign-in</th><th>Last sign-in</th><th>Joined</th>{role === "super_admin" ? <th /> : null}</tr>
               </thead>
               <tbody>
                 {data.items.map((u) => {
@@ -73,10 +77,24 @@ export default function UsersPage() {
                       </td>
                       <td title={formatDate(u.last_sign_in)}>{u.last_sign_in ? formatAgo(u.last_sign_in) : "—"}</td>
                       <td>{formatDate(u.created_at)}</td>
+                      {role === "super_admin" ? (
+                        <td>
+                          {u.access_status === "active" ? (
+                            <AccessActionButton
+                              userId={u.id}
+                              email={u.email}
+                              to="waitlist"
+                              onResult={(ok, text) => { setMessage({ ok, text }); users.reload(); }}
+                            >
+                              Move to waiting list
+                            </AccessActionButton>
+                          ) : null}
+                        </td>
+                      ) : null}
                     </tr>
                   );
                 })}
-                {data.items.length === 0 ? <tr><td colSpan={9} className="admin-empty">No users match.</td></tr> : null}
+                {data.items.length === 0 ? <tr><td colSpan={10} className="admin-empty">No users match.</td></tr> : null}
               </tbody>
             </table>
           </div>
