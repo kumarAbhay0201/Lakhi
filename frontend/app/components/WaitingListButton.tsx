@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { authClient, getBackendToken, registerForWaitingList } from "../../lib/auth/client";
 
 function GoogleMark() {
   return (
@@ -24,6 +25,30 @@ export default function WaitingListButton({
 }: WaitingListButtonProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [statusMessage, setStatusMessage] = useState("");
+
+  async function handleWaitingListSubmit() {
+    setIsSubmitting(true);
+    setStatusMessage("");
+    try {
+      const token = await getBackendToken();
+
+      if (!token) {
+        await authClient.signIn.social({
+          provider: "google",
+          callbackURL: `${window.location.origin}/auth/callback`,
+        });
+        return;
+      }
+
+      setStatusMessage(await registerForWaitingList(token));
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : "Could not join the waiting list.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
 
   useEffect(() => {
     if (!isOpen) return;
@@ -95,10 +120,16 @@ export default function WaitingListButton({
               ))}
             </div>
 
-            <button className="waiting-submit" type="button">
+            <button
+              className="waiting-submit"
+              type="button"
+              disabled={isSubmitting}
+              onClick={handleWaitingListSubmit}
+            >
               <GoogleMark />
-              Sign up for waiting list
+              {isSubmitting ? "Joining..." : "Sign up for waiting list"}
             </button>
+            {statusMessage && <p role="status" className="waiting-status">{statusMessage}</p>}
           </section>
         </div>
       )}
