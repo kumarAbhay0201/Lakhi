@@ -1,15 +1,28 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
+from .db import close_pool
 from .videos import router as video_router
+from .waiting_list import router as waiting_list_router
 
 settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    yield
+    close_pool()
+
 
 app = FastAPI(
     title="Lakhi API",
     description="Backend API for Lakhi.",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -20,6 +33,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(video_router)
+app.include_router(waiting_list_router)
 
 
 @app.get("/health", tags=["system"])
