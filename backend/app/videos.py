@@ -35,7 +35,6 @@ def _probe_file(path: str, settings: Settings) -> dict[str, Any]:
         "json",
         "-show_format",
         "-show_streams",
-        "-count_frames",
         path,
     ]
     try:
