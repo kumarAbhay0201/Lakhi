@@ -42,6 +42,12 @@
       }
     },
     {
+      "source": "/api/v1/admin/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
       "source": "/(.*)",
       "destination": {
         "service": "frontend"

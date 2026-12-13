@@ -104,6 +104,18 @@ def _period_start() -> datetime:
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
+def _require_active(access_status: str | None) -> None:
+    """Only approved users may start work. Viewing, cancelling and downloading stay open."""
+    if access_status == "active":
+        return
+    detail = (
+        "This account is suspended."
+        if access_status == "suspended"
+        else "You are on the waiting list."
+    )
+    raise HTTPException(status.HTTP_403_FORBIDDEN, detail)
+
+
 def _create_job(user: AuthenticatedUser, body: CreateJobRequest) -> CreateJobResponse:
     settings = get_settings()
 
@@ -125,6 +137,7 @@ def _create_job(user: AuthenticatedUser, body: CreateJobRequest) -> CreateJobRes
     with connection() as conn:
         repository.upsert_app_user(conn, user_id=user.id, email=user.email, display_name=user.name)
         profile = repository.lock_user(conn, user.id)  # serialises the checks below per user
+        _require_active(profile["access_status"])
 
         if repository.count_recent_jobs(conn, user.id, seconds=3600) >= settings.job_max_creates_per_hour:
             raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many jobs started. Try again later.")
@@ -196,12 +209,14 @@ def _start_job(user: AuthenticatedUser, job_id: UUID) -> JobStatusResponse:
     settings = get_settings()
     with connection() as conn:
         job = repository.get_job(conn, job_id, user.id)
+        access = repository.get_access_status(conn, user.id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found.")
     if job["status"] in ("queued", "processing", "succeeded"):
         return _status_response(job)  # starting twice is harmless
     if job["status"] != "awaiting_upload":
         raise HTTPException(status.HTTP_409_CONFLICT, "This job can no longer be started.")
+    _require_active(access)
     age = (datetime.now(UTC) - job["created_at"]).total_seconds()
     if age > settings.job_upload_window_seconds:
         raise HTTPException(status.HTTP_410_GONE, "The upload window expired. Create a new job.")

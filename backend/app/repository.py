@@ -9,6 +9,7 @@ from typing import Any
 from uuid import UUID
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 Row = dict[str, Any]
 
@@ -23,14 +24,24 @@ def upsert_app_user(
     """Create the profile for an authenticated user, or refresh its email/name."""
     row = conn.execute(
         """
-        INSERT INTO app_users (id, email, display_name)
-        VALUES (%s, %s, %s)
+        INSERT INTO app_users (id, email, display_name, access_status)
+        VALUES (
+            %(id)s, %(email)s, %(name)s,
+            -- Only a pre-approved email on a verified Google account starts active.
+            CASE WHEN EXISTS (SELECT 1 FROM waiting_list w
+                              WHERE lower(w.email) = %(email)s AND w.approved_at IS NOT NULL)
+                  AND EXISTS (SELECT 1 FROM neon_auth."user" nu
+                              WHERE nu.id = %(id)s AND nu."emailVerified" = true)
+                  AND EXISTS (SELECT 1 FROM neon_auth.account a
+                              WHERE a."userId" = %(id)s AND a."providerId" = 'google')
+                 THEN 'active' ELSE 'waitlist' END
+        )
         ON CONFLICT (id) DO UPDATE
             SET email = EXCLUDED.email,
                 display_name = COALESCE(EXCLUDED.display_name, app_users.display_name)
         RETURNING *
         """,
-        (user_id, email.strip().lower(), display_name),
+        {"id": user_id, "email": email.strip().lower(), "name": display_name},
     ).fetchone()
     assert row is not None
     return row
@@ -158,7 +169,6 @@ def insert_job(
     feature_code: str,
     options: dict[str, Any],
 ) -> Row:
-    from psycopg.types.json import Jsonb
 
     row = conn.execute(
         """
@@ -429,3 +439,37 @@ def get_video_for_job(conn: psycopg.Connection, job_id: UUID, user_id: UUID) -> 
         "SELECT id FROM videos WHERE edit_job_id = %s AND user_id = %s AND status = 'ready'",
         (job_id, user_id),
     ).fetchone()
+
+
+# ---------------------------------------------------------------- admin and access
+
+
+def get_admin_role(conn: psycopg.Connection, user_id: UUID) -> str | None:
+    """The user's active admin role, or None. Read on every admin request (never from the token)."""
+    row = conn.execute(
+        "SELECT role FROM app_admins WHERE user_id = %s AND revoked_at IS NULL", (user_id,)
+    ).fetchone()
+    return row["role"] if row else None
+
+
+def get_access_status(conn: psycopg.Connection, user_id: UUID) -> str | None:
+    row = conn.execute("SELECT access_status FROM app_users WHERE id = %s", (user_id,)).fetchone()
+    return row["access_status"] if row else None
+
+
+def log_admin_action(
+    conn: psycopg.Connection,
+    *,
+    admin_id: UUID,
+    action: str,
+    target_user_id: UUID | None = None,
+    details: dict | None = None,
+) -> None:
+    """Record an admin action. Call inside the same transaction as the action itself."""
+    conn.execute(
+        """
+        INSERT INTO admin_audit_log (admin_id, action, target_user_id, details)
+        VALUES (%s, %s, %s, %s)
+        """,
+        (admin_id, action, target_user_id, Jsonb(details or {})),
+    )

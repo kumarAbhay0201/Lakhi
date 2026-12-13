@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from .admin import router as admin_router
 from .config import get_settings
 from .db import close_pool
 from .jobs import router as jobs_router
@@ -35,6 +36,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(video_router)
+app.include_router(admin_router)
 app.include_router(jobs_router)
 app.include_router(library_router)
 app.include_router(waiting_list_router)
