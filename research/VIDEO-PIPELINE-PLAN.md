@@ -1,6 +1,9 @@
 # Video job pipeline: research and implementation plan
 
-Status: proposal for review. Nothing in this document is implemented yet.
+Status: **Phase 1 (foundation) is implemented on `dev`**: migration `0002`, job API, storage
+helpers, maintenance sweeps and tests. The worker (FFmpeg, Whisper) and the frontend are not built.
+Decisions so far: output is 9:16 at **1080x1920**, 30 fps; the inspiration video is accepted and
+discarded in v1. Open: worker host, caption styles, data region, model tier.
 Written 2026-12-13. Builds on [`DB-understadning.md`](DB-understadning.md) (schema and retention rules)
 and the Neon setup that is now live (Postgres, Neon Auth, Object Storage).
 
