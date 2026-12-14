@@ -173,3 +173,27 @@ the worker can finish a job, or their monthly quota is spent on jobs that never 
 7. **Quota reset for testing:** you will want to re-test the free limit. A logged "reset quota" admin action (Phase E of the
    admin plan), or separate test accounts?
 8. **Language default:** from the browser, or always ask?
+
+## 12. Not done yet (status on 2026-12-14)
+
+What is built is listed at the top of this file. What is **not** done, and what each item blocks:
+
+| # | Not done | Why it matters | Who / next step |
+| --- | --- | --- | --- |
+| 1 | **Storage bucket**, `S3_*` variables on Vercel (and `STORAGE_CAPACITY_BYTES` if the plan is not 5 GiB) | Without it, "Make captions" answers "Uploads are temporarily unavailable" and the admin storage gauge only shows the database's own total | You create the bucket and set the secrets; start on `dev`, then production |
+| 2 | **Bucket CORS** for `sublimer.app`, `www.sublimer.app` and the preview domain (allow `PUT` with `Content-Type`) | The browser upload is blocked without it | Same step as 1; confirm Neon honours the signed size and type (spike 3 in the pipeline plan) |
+| 3 | **The worker** (FFmpeg normalise and join, faster-whisper captions, burn-in, finalise, keep latest 5) | A started job stays `queued` forever; no video is ever produced, so Download and "Your videos" stay empty | Separate plan: pipeline Phase 2; needs the worker host decision |
+| 4 | **Stage and error names agreed with the worker** (`ERROR_TEXT`, `STAGE_TEXT` in `lib/studio/rules.ts`) | Unknown codes fall back to a generic sentence | Align when the worker is written |
+| 5 | **Friends should not be approved for the studio yet** | Queued jobs count toward the 5 a month, so their quota is spent on videos that never finish | Wait for item 3, or keep them on the waiting list |
+| 6 | **Checked on screen** | Built, linted, type-checked and unit-tested only; never opened in a browser with a real sign-in. The layout, mobile view, the account menu and the upload flow against real storage are unverified | You or I click through after the merge |
+| 7 | **Database tests** (45 skipped) | They need `TEST_DATABASE_URL` set to the Neon `dev` branch; the quota and approval rules are only covered by SQL checks run by hand | You set the variable; run `pytest` in `backend/` |
+| 8 | **Component and end-to-end tests** for the studio | Only the upload rules have tests (9) | Add after the flow can run against test storage |
+| 9 | **Inspiration video slot** | Hidden until v2 uses it | v2 |
+| 10 | **Caption style choice and SRT download** | One fixed style for now | Decide after the worker exists |
+| 11 | **Quota reset for testing** | No action exists; re-test the free limit with a separate account | Admin plan, Phase E |
+| 12 | **Pricing page copy** still lists "3 v2 feature videos / month" | v2 does not exist yet | Reword when the studio goes public |
+| 13 | **`npm audit` reports vulnerabilities** after adding vitest | Not reviewed; dev-tool dependencies | Look at `npm audit` and update |
+| 14 | **Waiting-list approval emails** | No mail service; you tell people to sign in | Phase E |
+
+Ready order: 1 → 2 → 6 (upload test up to "queued") → 3 → 4 → 5 (approve friends) → 8.
+
