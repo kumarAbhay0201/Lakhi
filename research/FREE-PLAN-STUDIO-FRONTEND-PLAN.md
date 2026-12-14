@@ -1,6 +1,11 @@
 # Planner: the free plan's auto-caption frontend
 
-Status: proposal for review. Nothing here is built. Written 2026-12-14.
+Status: **built on `dev` (2026-12-14), steps 1, 3, 4 (code) and 7 of section 10.** Not yet end-to-end: it needs a storage
+bucket with browser-upload CORS and the worker. Decisions used: route `/studio`; files are renamed `1..N` automatically in the
+order shown (with up/down buttons); the inspiration slot is hidden; one caption style; waiting-list users see a waiting-list
+screen; language pre-filled from the browser; signed-out visitors see a 404. Added beyond this plan: Google picture and
+account menu with plan, quota, Admin link and Sign out; sign-in sends approved users to `/studio`.
+Written 2026-12-14.
 Builds on [`VIDEO-PIPELINE-PLAN.md`](VIDEO-PIPELINE-PLAN.md) (job flow, limits) and
 [`ADMIN-PANEL-PLAN.md`](ADMIN-PANEL-PLAN.md) (who is allowed in). Follows the site's global CSS and dark/coral style.
 
