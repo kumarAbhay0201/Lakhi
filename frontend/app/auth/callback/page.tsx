@@ -19,10 +19,14 @@ export default function AuthCallbackPage() {
         // Approved users go straight to the studio; everyone else lands back on the home page.
         const me = await fetchMe().catch(() => null);
         if (cancelled) return;
-        if (me?.access_status === "active") {
+        if (!me) {
+          // Never guess: a failed lookup is not the same as "waiting list".
+          setMessage("Signed in, but we couldn't check your access. Please try again in a moment.");
+          window.setTimeout(() => window.location.replace("/"), 3500);
+        } else if (me.access_status === "active") {
           setMessage("Welcome back. Opening your studio...");
           window.location.replace("/studio");
-        } else if (me?.access_status === "suspended") {
+        } else if (me.access_status === "suspended") {
           setMessage("This account is suspended.");
           window.setTimeout(() => window.location.replace("/"), 2500);
         } else {
