@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 import psycopg_pool
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
@@ -287,6 +287,33 @@ async def create_job(
     body: CreateJobRequest, user: AuthenticatedUser = Depends(get_current_user)
 ) -> CreateJobResponse:
     return await run_blocking(_create_job, user, body)
+
+
+def _recent_jobs(user: AuthenticatedUser, limit: int) -> dict[str, Any]:
+    with connection() as conn:
+        rows = repository.list_jobs_for_user(conn, user.id, limit=limit)
+    return {
+        "jobs": [
+            {
+                "job_id": str(r["id"]),
+                "feature_code": r["feature_code"],
+                "status": r["status"],
+                "stage": r["stage"],
+                "error_code": r["error_code"],
+                "video_id": str(r["video_id"]) if r["video_id"] else None,
+                "created_at": r["created_at"].isoformat(),
+                "finished_at": r["finished_at"].isoformat() if r["finished_at"] else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.get("")
+async def list_my_jobs(
+    limit: int = Query(5, ge=1, le=20), user: AuthenticatedUser = Depends(get_current_user)
+) -> dict[str, Any]:
+    return await run_blocking(_recent_jobs, user, limit)
 
 
 @router.post("/{job_id}/start", response_model=JobStatusResponse)

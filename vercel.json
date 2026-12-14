@@ -18,6 +18,12 @@
       }
     },
     {
+      "source": "/api/v1/me",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
       "source": "/api/v1/jobs",
       "destination": {
         "service": "backend"

@@ -490,3 +490,32 @@ def log_admin_action(
         """,
         (admin_id, action, target_user_id, Jsonb(details or {})),
     )
+
+
+def list_jobs_for_user(conn: psycopg.Connection, user_id: UUID, *, limit: int) -> list[Row]:
+    """The user's newest jobs. Never returns `options` (it holds storage keys)."""
+    return conn.execute(
+        """
+        SELECT j.id, j.feature_code, j.status, j.stage, j.error_code,
+               j.created_at, j.finished_at, v.id AS video_id
+        FROM edit_jobs j
+        LEFT JOIN videos v ON v.edit_job_id = j.id AND v.status = 'ready'
+        WHERE j.user_id = %s
+        ORDER BY j.created_at DESC, j.id LIMIT %s
+        """,
+        (user_id, limit),
+    ).fetchall()
+
+
+def get_profile(conn: psycopg.Connection, user_id: UUID) -> Row | None:
+    return conn.execute(
+        "SELECT access_status, plan_code FROM app_users WHERE id = %s", (user_id,)
+    ).fetchone()
+
+
+def count_ready_videos(conn: psycopg.Connection, user_id: UUID) -> int:
+    row = conn.execute(
+        "SELECT count(*) AS n FROM videos WHERE user_id = %s AND status = 'ready'", (user_id,)
+    ).fetchone()
+    assert row is not None
+    return row["n"]

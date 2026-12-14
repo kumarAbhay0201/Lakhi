@@ -9,6 +9,7 @@ from .config import get_settings
 from .db import close_pool
 from .jobs import router as jobs_router
 from .library import router as library_router
+from .me import router as me_router
 from .videos import router as video_router
 from .waiting_list import router as waiting_list_router
 
@@ -39,6 +40,7 @@ app.include_router(video_router)
 app.include_router(admin_router)
 app.include_router(jobs_router)
 app.include_router(library_router)
+app.include_router(me_router)
 app.include_router(waiting_list_router)
 
 
