@@ -58,7 +58,7 @@ export default function Home() {
           <Link className={activeSection === "Blogs" ? "nav-link active" : "nav-link"} href="/blogs">Blogs</Link>
         </div>
 
-        <WaitingListButton />
+        <WaitingListButton showAccount />
       </nav>
 
       <section className="hero" id="hero">

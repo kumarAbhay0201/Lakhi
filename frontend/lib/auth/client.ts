@@ -32,3 +32,17 @@ export async function registerForWaitingList(token: string): Promise<string> {
   }
   return body?.message || "Successfully joined the waiting list.";
 }
+
+export type SessionUser = { name: string; email: string; image: string | null };
+
+/** The signed-in user (cookie-cached session is fine: no JWT is needed for display). */
+export async function getSessionUser(): Promise<SessionUser | null> {
+  const { data } = await authClient.getSession();
+  const user = data?.user;
+  if (!user) return null;
+  return { name: user.name || user.email, email: user.email, image: user.image ?? null };
+}
+
+export async function signOut(): Promise<void> {
+  await authClient.signOut();
+}

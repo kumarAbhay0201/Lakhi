@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { authClient, getBackendToken, registerForWaitingList } from "../../lib/auth/client";
+import AccountChip, { useSessionUser } from "./AccountChip";
 
 function GoogleMark() {
   return (
@@ -17,12 +18,16 @@ function GoogleMark() {
 type WaitingListButtonProps = {
   className?: string;
   label?: string;
+  /** In the top nav: once signed in, show the account menu instead of the sign-up button. */
+  showAccount?: boolean;
 };
 
 export default function WaitingListButton({
   className = "google-button",
   label = "Sign up with Google",
+  showAccount = false,
 }: WaitingListButtonProps) {
+  const sessionUser = useSessionUser();
   const [isOpen, setIsOpen] = useState(false);
   const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -89,6 +94,8 @@ export default function WaitingListButton({
     ["Minutes", timeLeft.minutes],
     ["Seconds", timeLeft.seconds],
   ];
+
+  if (showAccount && sessionUser) return <AccountChip user={sessionUser} />;
 
   return (
     <>

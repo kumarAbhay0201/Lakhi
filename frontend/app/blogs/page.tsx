@@ -16,7 +16,7 @@ export default function BlogsPage() {
           <Link className="nav-link" href="/docs">Docs</Link>
           <Link className="nav-link active" href="/blogs">Blogs</Link>
         </div>
-        <WaitingListButton />
+        <WaitingListButton showAccount />
       </nav>
       <section className="content-page">
         <div className="eyebrow"><span className="eyebrow-dot" /> From the studio</div>

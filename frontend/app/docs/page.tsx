@@ -16,7 +16,7 @@ export default function DocsPage() {
           <Link className="nav-link active" href="/docs">Docs</Link>
           <Link className="nav-link" href="/blogs">Blogs</Link>
         </div>
-        <WaitingListButton />
+        <WaitingListButton showAccount />
       </nav>
       <section className="content-page">
         <div className="eyebrow"><span className="eyebrow-dot" /> Sublimer guides</div>

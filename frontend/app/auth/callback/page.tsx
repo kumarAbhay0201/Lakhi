@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getBackendToken, registerForWaitingList } from "../../../lib/auth/client";
+import { fetchMe } from "../../../lib/me";
 
 export default function AuthCallbackPage() {
   const [message, setMessage] = useState("Completing Google sign-in...");
@@ -15,9 +16,18 @@ export default function AuthCallbackPage() {
         if (!token) throw new Error("Google sign-in did not create a session.");
 
         const result = await registerForWaitingList(token);
-        if (!cancelled) {
-          setMessage(result);
-          window.setTimeout(() => window.location.replace("/"), 1200);
+        // Approved users go straight to the studio; everyone else lands back on the home page.
+        const me = await fetchMe().catch(() => null);
+        if (cancelled) return;
+        if (me?.access_status === "active") {
+          setMessage("Welcome back. Opening your studio...");
+          window.location.replace("/studio");
+        } else if (me?.access_status === "suspended") {
+          setMessage("This account is suspended.");
+          window.setTimeout(() => window.location.replace("/"), 2500);
+        } else {
+          setMessage(`${result} We'll let you in as soon as you're approved.`);
+          window.setTimeout(() => window.location.replace("/"), 2500);
         }
       } catch (error) {
         if (!cancelled) {
