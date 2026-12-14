@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import AccountChip, { useSessionUser } from "../components/AccountChip";
 import { fetchMe, type Me } from "../../lib/me";
+import { ApiError } from "../../lib/api";
 import Studio from "./Studio";
 
 function Shell({ children, chip }: { children: React.ReactNode; chip?: React.ReactNode }) {
@@ -24,10 +25,18 @@ function Shell({ children, chip }: { children: React.ReactNode; chip?: React.Rea
 export default function StudioPage() {
   const user = useSessionUser();
   const [me, setMe] = useState<Me | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const retried = useRef(false);
 
   const refresh = useCallback(() => {
-    fetchMe().then((m) => { setMe(m); setFailed(false); }).catch(() => setFailed(true));
+    fetchMe()
+      .then((m) => { setMe(m); setFailed(null); })
+      .catch((e) => {
+        console.error("studio: could not load /me", e);
+        // One quiet retry covers a cold backend or an expired token.
+        if (!retried.current) { retried.current = true; window.setTimeout(refresh, 1500); return; }
+        setFailed(e instanceof ApiError ? `(error ${e.status}: ${e.message})` : "(could not reach the server)");
+      });
   }, []);
   useEffect(() => { if (user) refresh(); }, [user, refresh]);
 
@@ -41,7 +50,7 @@ export default function StudioPage() {
   if (failed || !me) {
     return (
       <Shell chip={chip}>
-        <section className="studio-card"><h1>Studio</h1><p className="studio-hint">The studio is unavailable right now. Please try again in a moment.</p>
+        <section className="studio-card"><h1>Studio</h1><p className="studio-hint">The studio is unavailable right now. {failed}</p>
           <button className="studio-button" onClick={refresh}>Try again</button></section>
       </Shell>
     );
@@ -64,5 +73,5 @@ export default function StudioPage() {
       </Shell>
     );
   }
-  return <Shell chip={chip}><Studio me={me} onMeChange={refresh} /></Shell>;
+  return <Studio me={me} onMeChange={refresh} chip={chip} />;
 }
