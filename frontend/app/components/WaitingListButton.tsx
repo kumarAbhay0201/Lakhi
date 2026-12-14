@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { authClient, getBackendToken, registerForWaitingList } from "../../lib/auth/client";
+import { authClient, getBackendToken } from "../../lib/auth/client";
+import { clearSignInPending, isSignInPending, markSignInPending, resolveSignIn } from "../../lib/auth/flow";
 import AccountChip, { useSessionUser } from "./AccountChip";
 
 function GoogleMark() {
@@ -40,6 +41,7 @@ export default function WaitingListButton({
       const token = await getBackendToken();
 
       if (!token) {
+        markSignInPending();
         await authClient.signIn.social({
           provider: "google",
           callbackURL: `${window.location.origin}/auth/callback`,
@@ -47,13 +49,32 @@ export default function WaitingListButton({
         return;
       }
 
-      setStatusMessage(await registerForWaitingList(token));
+      // Already signed in: approved people go to the studio, everyone else gets the message.
+      const outcome = await resolveSignIn();
+      if (outcome.kind === "active") {
+        window.location.assign("/studio");
+        return;
+      }
+      setStatusMessage(
+        outcome.kind === "waitlist" ? outcome.message
+          : outcome.kind === "suspended" ? "This account is suspended."
+          : "Signed in, but we couldn't check your access. Please try again.",
+      );
     } catch (error) {
       setStatusMessage(error instanceof Error ? error.message : "Could not join the waiting list.");
     } finally {
       setIsSubmitting(false);
     }
   }
+
+  // If Google sent the person back to a page other than /auth/callback, finish the routing here.
+  useEffect(() => {
+    if (!showAccount || !sessionUser || !isSignInPending()) return;
+    clearSignInPending();
+    resolveSignIn()
+      .then((outcome) => { if (outcome.kind === "active") window.location.replace("/studio"); })
+      .catch(() => undefined);
+  }, [showAccount, sessionUser]);
 
   useEffect(() => {
     if (!isOpen) return;
