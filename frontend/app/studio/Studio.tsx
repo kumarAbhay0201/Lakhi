@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  cancelJob, createJob, downloadLink, friendlyError, getJob, recentJobs, startJob,
-  type CreateJobResponse, type JobStatus,
+  cancelJob, createJob, downloadLink, friendlyError, getJob, listVideos, recentJobs, startJob,
+  type CreateJobResponse, type JobStatus, type VideoItem,
 } from "../../lib/studio/api";
 import {
   checkClips, ERROR_TEXT, formatClock, formatSize, guessLanguage, LANGUAGES, STAGE_TEXT, uploadName,
@@ -12,7 +12,6 @@ import {
 import { readDuration, uploadFile } from "../../lib/studio/upload";
 import type { Me } from "../../lib/me";
 import FilePicker, { type Picked } from "./FilePicker";
-import MyVideos from "./MyVideos";
 
 type Phase = "picking" | "working" | "processing" | "done" | "failed";
 const UPLOAD_PARALLEL = 2;
@@ -30,13 +29,33 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
   const [error, setError] = useState<string | null>(null);
   const [staleUpload, setStaleUpload] = useState<string | null>(null);
   const [videoRefresh, setVideoRefresh] = useState(0);
-  const [tab, setTab] = useState<"studio" | "library">("studio");
+  const [sheet, setSheet] = useState(false);
+  const [videos, setVideos] = useState<VideoItem[] | null>(null);
+  const [videosError, setVideosError] = useState<string | null>(null);
   const created = useRef<CreateJobResponse | null>(null);
   const aborter = useRef<AbortController | null>(null);
   const filesRef = useRef<Picked[]>([]);
   filesRef.current = files;
 
   useEffect(() => setLanguage(guessLanguage(navigator.language)), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    listVideos()
+      .then((r) => { if (!cancelled) { setVideos(r.videos.slice(0, 5)); setVideosError(null); } })
+      .catch((e) => { if (!cancelled) setVideosError(friendlyError(e)); });
+    return () => { cancelled = true; };
+  }, [videoRefresh]);
+
+  // Escape closes the panel, except while clips are uploading.
+  useEffect(() => {
+    if (!sheet) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && phase !== "working") closeSheet(); };
+    document.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheet, phase]);
 
   // Pick up a video already in progress (page reload, second tab).
   useEffect(() => {
@@ -88,6 +107,21 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
       return next;
     });
   const removeFile = (i: number) => setFiles((cur) => cur.filter((_, k) => k !== i));
+
+  function closeSheet() {
+    if (phase === "done" || phase === "failed") reset();
+    setSheet(false);
+  }
+
+  async function downloadVideo(id: string) {
+    try {
+      // The link lives 5 minutes, so it is fetched on click and never stored.
+      const { url } = await downloadLink(id);
+      window.location.assign(url);
+    } catch (e) {
+      setVideosError(friendlyError(e));
+    }
+  }
 
   function reset() {
     aborter.current?.abort();
@@ -238,168 +272,192 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
   const pct = Math.round(overall * 100);
   const busy = phase !== "picking";
   const resets = new Date(me.period.resets_at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  const langLabel = LANGUAGES.find((l) => l.code === language)?.label ?? language;
+  const stageLabel = status?.status === "queued" ? "In the queue" : STAGE_TEXT[status?.stage ?? ""] ?? "Working";
 
   return (
-    <div className="studio-app">
-      <header className="studio-top">
-        <Link className="brand" href="/">
+    <div className="st-app">
+      <header className="st-top">
+        <Link className="st-brand" href="/" aria-label="Sublimer home">
           <span className="brand-logo" aria-hidden="true"><img src="/sublime_logo_icon.png" alt="" /></span>
-          <span>Sublimer</span>
+          <span className="st-brand-name">Sublimer</span>
+          <span className="st-brand-sep" aria-hidden="true">/</span>
+          <span className="st-brand-page">Studio</span>
         </Link>
-        <div className="studio-tabs" role="tablist" aria-label="Studio sections">
-          {(["studio", "library"] as const).map((t) => (
-            <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
-              {t === "studio" ? "Studio" : "Library"}
-            </button>
-          ))}
-        </div>
-        <div className="studio-top-right">
+        <div className="st-top-right">
           {quota ? (
-            <span className={`studio-quota${quota.remaining === 0 ? " studio-quota-out" : ""}`} title={`Resets ${resets}`}>
-              {quota.used}/{quota.limit} videos · resets {resets}
+            <span className={`st-quota${quota.remaining === 0 ? " st-quota-out" : ""}`} title={`Resets ${resets}`}>
+              {quota.used}/{quota.limit} this month
             </span>
           ) : null}
           {chip}
         </div>
       </header>
 
-      {tab === "library" ? (
-        <main className="studio-library"><MyVideos refreshKey={videoRefresh} /></main>
-      ) : (
-        <main className="studio-main">
-          <aside className="studio-side" aria-label="Your clips">
-            <p className="studio-label">Clips <em>{files.length}/{me.limits.max_clips}</em></p>
-            {staleUpload && phase === "picking" ? (
-              <p className="studio-note">
-                Unfinished upload. <button className="studio-link" onClick={discardStale}>Cancel it</button>
-              </p>
-            ) : null}
-            <FilePicker
-              files={files}
-              result={result}
-              maxClips={me.limits.max_clips}
-              disabled={busy}
-              onAdd={addFiles}
-              onMove={moveFile}
-              onRemove={removeFile}
-            />
-          </aside>
+      <main className="st-stage">
+        <div className="st-meta-row">
+          <span>Your videos</span>
+          <span>{videos ? `${videos.length} of 5 kept` : "…"}</span>
+        </div>
 
-          <section className="studio-canvas" aria-label="How your video is made">
-            <div className="studio-node studio-node-a">
-              <div className="studio-node-head"><span className="studio-ico">▤</span><b>Clips</b></div>
-              <p className="studio-big">{files.length ? `${files.length} clip${files.length === 1 ? "" : "s"}` : "No clips yet"}</p>
-              <p className="studio-sub">
-                {files.length
-                  ? `${formatClock(result.totalSeconds)} of ${formatClock(me.limits.max_total_seconds)} · ${formatSize(result.totalBytes)}`
-                  : "Add them in the order you want."}
-                {result.unknownDurations ? ` · ${result.unknownDurations} to check` : ""}
-              </p>
-              <div className="studio-tags"><span>Joined in order</span><span>9:16</span></div>
-            </div>
+        <ul className="st-grid" aria-label="Your latest videos">
+          <li>
+            <button
+              type="button"
+              className={`st-tile st-new st-new-${phase}`}
+              onClick={() => setSheet(true)}
+              disabled={phase === "picking" && outOfQuota}
+              aria-label={phase === "picking" ? "Create a new video" : "Open the video in progress"}
+            >
+              {phase === "picking" ? (
+                <>
+                  <span className="st-plus" aria-hidden="true" />
+                  <strong>{outOfQuota ? "Quota used" : "New video"}</strong>
+                  <small>{outOfQuota ? `Resets ${resets}` : "Auto captions · 9:16"}</small>
+                </>
+              ) : null}
+              {phase === "working" ? (
+                <>
+                  <strong className="st-mono">{step.startsWith("Uploading") ? `${pct}%` : "…"}</strong>
+                  <div className="studio-bar"><i style={{ width: `${pct}%` }} /></div>
+                  <small>Uploading</small>
+                </>
+              ) : null}
+              {phase === "processing" ? (
+                <>
+                  <strong>{stageLabel}</strong>
+                  <div className="studio-bar studio-bar-busy"><i /></div>
+                  <small>Tap to view</small>
+                </>
+              ) : null}
+              {phase === "done" ? <><strong>Ready</strong><small>Tap to download</small></> : null}
+              {phase === "failed" ? <><strong>Failed</strong><small>Tap for details</small></> : null}
+            </button>
+          </li>
 
-            <svg className="studio-wires" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-              <path d="M0 25 C 55 25, 45 50, 100 50" />
-              <path d="M0 75 C 55 75, 45 50, 100 50" />
-            </svg>
+          {(videos ?? []).map((v, i) => (
+            <li key={v.id}>
+              <article className="st-tile st-video" tabIndex={0}>
+                <span className="st-index st-mono">{String(i + 1).padStart(2, "0")}</span>
+                <span className="st-spec st-mono">{v.width && v.height ? `${v.width}×${v.height}` : "MP4"}</span>
+                <div className="st-info st-mono">
+                  <b>{new Date(v.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</b>
+                  <span>{v.duration_ms ? formatClock(v.duration_ms / 1000) : "--:--"} · {formatSize(v.size_bytes)}</span>
+                </div>
+                <div className="st-actions">
+                  <button type="button" disabled title="Editing is coming soon">Edit</button>
+                  <button type="button" className="st-primary" onClick={() => downloadVideo(v.id)}>Download</button>
+                </div>
+              </article>
+            </li>
+          ))}
+        </ul>
 
-            <div className="studio-node studio-node-b">
-              <div className="studio-node-head"><span className="studio-ico">Aa</span><b>Captions</b></div>
-              <label className="studio-field">
-                Spoken language
-                <select value={language} onChange={(e) => setLanguage(e.target.value)} disabled={busy}>
-                  {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
-                </select>
-              </label>
-              <div className="studio-tags"><span>Auto-timed</span><span>Burned in</span><span>{langLabel}</span></div>
-            </div>
+        {videos === null && !videosError ? <p className="st-note">Loading your videos…</p> : null}
+        {videos && videos.length === 0 && phase === "picking" ? (
+          <p className="st-note">No videos yet. Start with <b>New video</b>; finished ones appear here.</p>
+        ) : null}
+        {videosError ? <p className="st-note st-note-bad" role="alert">{videosError}</p> : null}
+        {staleUpload && phase === "picking" ? (
+          <p className="st-note">You have an unfinished upload. <button className="studio-link" onClick={discardStale}>Cancel it</button></p>
+        ) : null}
+      </main>
 
-            <div className={`studio-node studio-out studio-out-${phase}`}>
-              <div className="studio-node-head"><span className="studio-ico">▶</span><b>Your video</b></div>
-              <div className="studio-screen" aria-live="polite">
-                {phase === "picking" ? (
-                  <><strong>Preview</strong><span>Your captioned video appears here</span></>
-                ) : null}
-                {phase === "working" ? (
-                  <>
-                    <strong>{step.startsWith("Uploading") ? `${pct}%` : "…"}</strong>
-                    <div className="studio-bar" role="progressbar" aria-label="Upload progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
-                      <i style={{ width: `${pct}%` }} />
-                    </div>
-                    <span>{step || "Working"}</span>
-                  </>
-                ) : null}
-                {phase === "processing" ? (
-                  <>
-                    <strong>{status?.status === "queued" ? "In the queue" : STAGE_TEXT[status?.stage ?? ""] ?? "Working on it"}</strong>
-                    <div className="studio-bar studio-bar-busy"><i /></div>
-                    <span>
-                      {status?.status === "queued"
-                        ? "We have your clips. You can leave this page."
-                        : "This usually takes a few minutes."}
-                    </span>
-                  </>
-                ) : null}
-                {phase === "done" ? (
-                  <>
-                    <strong>Ready</strong>
-                    <button className="studio-button studio-button-primary" onClick={download}>Download</button>
-                    <button className="studio-link" onClick={reset}>Make another</button>
-                  </>
-                ) : null}
-                {phase === "failed" ? (
-                  <>
-                    <strong>{status?.status === "cancelled" ? "Cancelled" : "That didn't work"}</strong>
-                    <span>
-                      {(status?.error_code && ERROR_TEXT[status.error_code]) || "Something went wrong while making your video."} It didn&apos;t use your quota.
-                    </span>
-                    <button className="studio-button" onClick={reset}>Try again</button>
-                  </>
-                ) : null}
+      {sheet ? (
+        <div className="st-overlay" role="presentation" onMouseDown={() => phase !== "working" && closeSheet()}>
+          <section className="st-sheet" role="dialog" aria-modal="true" aria-labelledby="st-sheet-title" onMouseDown={(e) => e.stopPropagation()}>
+            <header className="st-sheet-head">
+              <div>
+                <h2 id="st-sheet-title">New video</h2>
+                <p>Clips are joined in order, captioned, and exported as 1080×1920 at 30 fps.</p>
               </div>
-              <p className="studio-sub">Captioned video · 1080×1920 · 30 fps</p>
-            </div>
-          </section>
-        </main>
-      )}
+              <button type="button" className="st-close" aria-label="Close" disabled={phase === "working"} onClick={closeSheet}>×</button>
+            </header>
 
-      {tab === "studio" ? (
-        <footer className="studio-dock">
-          <div className="studio-bar-text" aria-live="polite">
-            {result.general.map((g) => <span key={g} className="studio-error" role="alert">{g}</span>)}
-            {error ? <span className="studio-error" role="alert">{error}</span> : null}
-            {outOfQuota && phase === "picking" ? (
-              <span className="studio-error" role="alert">
-                You&apos;ve used all {quota?.limit ?? 0} videos this month. Your quota resets on {resets}.
-              </span>
+            {phase === "picking" || phase === "working" ? (
+              <div className="st-sheet-body">
+                <div>
+                  <p className="studio-label">Clips <em>{files.length}/{me.limits.max_clips}</em></p>
+                  <FilePicker
+                    files={files}
+                    result={result}
+                    maxClips={me.limits.max_clips}
+                    disabled={busy}
+                    onAdd={addFiles}
+                    onMove={moveFile}
+                    onRemove={removeFile}
+                  />
+                </div>
+                <div className="st-options">
+                  <label className="studio-field">
+                    Spoken language
+                    <select value={language} onChange={(e) => setLanguage(e.target.value)} disabled={busy}>
+                      {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
+                    </select>
+                  </label>
+                  <dl className="st-spec-list st-mono">
+                    <div><dt>Clips</dt><dd>{files.length}</dd></div>
+                    <div><dt>Length</dt><dd>{formatClock(result.totalSeconds)} / {formatClock(me.limits.max_total_seconds)}</dd></div>
+                    <div><dt>Size</dt><dd>{formatSize(result.totalBytes)}</dd></div>
+                    <div><dt>Output</dt><dd>1080×1920 · 30 fps</dd></div>
+                  </dl>
+                  {result.unknownDurations ? <p className="st-note">{result.unknownDurations} clip length{result.unknownDurations === 1 ? "" : "s"} unknown. We&apos;ll check them on upload.</p> : null}
+                  {result.general.map((g) => <p key={g} className="studio-error" role="alert">{g}</p>)}
+                </div>
+              </div>
             ) : null}
-            {!result.general.length && !error && !(outOfQuota && phase === "picking") ? (
-              <span>
-                {phase === "picking"
-                  ? files.length
-                    ? "Ready when you are. We join your clips, add captions and give you one video."
-                    : "Add your clips to begin. We join them, add captions and give you one 9:16 video."
-                  : phase === "working" ? step || "Working…"
-                  : phase === "processing" ? "Your video is being made. Closing this page is fine."
-                  : phase === "done" ? "Your video is also saved in Library." : ""}
-              </span>
+
+            {phase === "working" ? (
+              <div className="st-status" aria-live="polite">
+                <div className="studio-bar" role="progressbar" aria-label="Upload progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><i style={{ width: `${pct}%` }} /></div>
+                <span className="st-mono">{step || "Working"} {step.startsWith("Uploading") ? `${pct}%` : ""}</span>
+              </div>
             ) : null}
-          </div>
-          <div className="studio-bar-actions">
-            {phase === "working" && failedClips.length ? (
-              <button className="studio-button" onClick={retryFailed}>Retry clip{failedClips.length > 1 ? "s" : ""} {failedClips.join(", ")}</button>
+
+            {phase === "processing" ? (
+              <div className="st-status st-status-big" aria-live="polite">
+                <strong>{stageLabel}</strong>
+                <div className="studio-bar studio-bar-busy"><i /></div>
+                <span>{status?.status === "queued" ? "We have your clips. You can close this and come back; the video appears in your list." : "This usually takes a few minutes."}</span>
+              </div>
             ) : null}
-            {phase === "working" || phase === "processing" ? (
-              <button className="studio-link" onClick={cancel}>Cancel</button>
+
+            {phase === "done" ? (
+              <div className="st-status st-status-big">
+                <strong>Your video is ready</strong>
+                <span>It is saved in your list.</span>
+              </div>
             ) : null}
-            {phase === "picking" ? (
-              <button className="studio-button studio-button-primary" disabled={!result.ok || outOfQuota} onClick={submit}>
-                Make captions
-              </button>
+
+            {phase === "failed" ? (
+              <div className="st-status st-status-big">
+                <strong>{status?.status === "cancelled" ? "Cancelled" : "That didn't work"}</strong>
+                <span>{(status?.error_code && ERROR_TEXT[status.error_code]) || "Something went wrong while making your video."} It didn&apos;t use your quota.</span>
+              </div>
             ) : null}
-          </div>
-        </footer>
+
+            {error ? <p className="studio-error st-sheet-error" role="alert">{error}</p> : null}
+
+            <footer className="st-sheet-foot">
+              {phase === "working" && failedClips.length ? (
+                <button className="studio-button" onClick={retryFailed}>Retry clip{failedClips.length > 1 ? "s" : ""} {failedClips.join(", ")}</button>
+              ) : null}
+              {phase === "working" || phase === "processing" ? <button className="studio-link" onClick={cancel}>Cancel video</button> : null}
+              {phase === "done" ? (
+                <>
+                  <button className="studio-link" onClick={() => { reset(); }}>Make another</button>
+                  <button className="studio-button studio-button-primary" onClick={download}>Download</button>
+                </>
+              ) : null}
+              {phase === "failed" ? <button className="studio-button" onClick={reset}>Try again</button> : null}
+              {phase === "picking" ? (
+                <>
+                  {outOfQuota ? <span className="studio-error">Quota used. Resets {resets}.</span> : null}
+                  <button className="studio-button studio-button-primary" disabled={!result.ok || outOfQuota} onClick={submit}>Make captions</button>
+                </>
+              ) : null}
+            </footer>
+          </section>
+        </div>
       ) : null}
     </div>
   );
