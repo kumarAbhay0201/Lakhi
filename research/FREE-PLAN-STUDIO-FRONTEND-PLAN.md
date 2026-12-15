@@ -178,11 +178,11 @@ Finished items are removed from this list. Ordered by what to do first.
 ### A. Next, on `dev`
 | # | Task | Notes |
 | --- | --- | --- |
-| 1 | **Find the cause of "The studio is unavailable"** | It appeared once after sign-in and could not be reproduced. The page now retries once and shows `(error NNN: ...)`; if it shows again, note that line |
+| 1 | **Find the cause of "The studio is unavailable"** | The `dev` database has no jobs and the bucket is empty, so **no real upload has been tested yet**. It appeared once after sign-in and could not be reproduced. The page now retries once and shows `(error NNN: ...)`; if it shows again, note that line |
 | 2 | **Look over the redesigned studio on the preview** (desktop and phone) and fix spacing, wires and card sizes | Never seen rendered by me. Also decide whether to keep the coral accent |
-| 3 | **Cancel the stuck test job** on `dev` | It stays `queued` and counts toward the 5 free videos |
-| 4 | **Rotate the `dev` storage credential** and update the Preview variables | The old secret was shown in chat |
+| 4 | **Revoke the old `dev` credential** (`sublimer-dev-app`) | New one (`sublimer-dev-app-2`) is in the Preview variables and tested (2026-12-15); the old secret was shown in chat, so revoke it after your OK |
 | 5 | **Set `STORAGE_CAPACITY_BYTES`** to your plan's allowance | The default is 5 GiB; the admin gauge is wrong if the plan differs |
+| 6a | **Run one real upload** from `/studio` on the preview and confirm a job row and `staging/` files appear | Not done; blocked by item 1 |
 | 6 | **Test the waiting-list redirect** with a second, unapproved Google account | Not tried yet; expect the message, then the home page |
 | 7 | **Confirm the CORS preview address** | Only the stable `dev` alias was allowed; add the exact URL if an upload ever fails on a CORS error |
 
