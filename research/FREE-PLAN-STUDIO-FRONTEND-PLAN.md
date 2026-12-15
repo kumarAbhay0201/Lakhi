@@ -1,8 +1,10 @@
 # Planner: the free plan's auto-caption frontend
 
-Status (2026-12-15): the studio is **built and working end to end on the `dev` preview up to "In the queue"**: sign-in routing,
-approved-only access, the flow-canvas layout, upload to the `sublimer-dev` bucket and the Library tab. No video is produced yet
-because the worker does not exist. Remaining work is listed in section 12; sections 1 to 11 are the original design, kept for reference.
+Status (2026-12-16): the studio is **built on `dev` and works up to "In the queue"**: approved-only access, sign-in routing, the
+tile home (New video tile plus the latest videos with preview frame, project name, date, Edit/Download), the new-video panel,
+upload to the `sublimer-dev` bucket and download. **No video is produced yet because the worker does not exist.** Remaining work
+is in section 12; sections 1 to 11 are the original design, kept for reference. Note: the new look (tiles, not the file list) replaced
+the layout described in section 5.
 Builds on [`VIDEO-PIPELINE-PLAN.md`](VIDEO-PIPELINE-PLAN.md) (job flow, limits) and
 [`ADMIN-PANEL-PLAN.md`](ADMIN-PANEL-PLAN.md) (who is allowed in). Follows the site's global CSS and dark/coral style.
 
@@ -171,42 +173,45 @@ the worker can finish a job, or their monthly quota is spent on jobs that never 
    admin plan), or separate test accounts?
 8. **Language default:** from the browser, or always ask?
 
-## 12. Remaining tasks (status on 2026-12-15)
+## 12. Remaining tasks (status on 2026-12-16)
 
-Finished items are removed from this list. Ordered by what to do first.
+Finished items are removed from this list.
+
+### Done today and yesterday (for the record)
+Studio tile home with preview frames and project names; sign-in JWT bug fixed (the auth client's in-memory cache returned the
+opaque session token); dev storage credential rotated; two sample videos placed in the dev bucket and database; sample folder git-ignored;
+upload tested up to `queued` (the worker is what is missing); stuck test jobs cancelled and their staging file removed.
 
 ### A. Next, on `dev`
 | # | Task | Notes |
 | --- | --- | --- |
-| 1 | **Find the cause of "The studio is unavailable"** | The `dev` database has no jobs and the bucket is empty, so **no real upload has been tested yet**. It appeared once after sign-in and could not be reproduced. The page now retries once and shows `(error NNN: ...)`; if it shows again, note that line |
-| 2 | **Look over the redesigned studio on the preview** (desktop and phone) and fix spacing, wires and card sizes | Never seen rendered by me. Also decide whether to keep the coral accent |
-| 4 | **Revoke the old `dev` credential** (`sublimer-dev-app`) | New one (`sublimer-dev-app-2`) is in the Preview variables and tested (2026-12-15); the old secret was shown in chat, so revoke it after your OK |
-| 5 | **Set `STORAGE_CAPACITY_BYTES`** to your plan's allowance | The default is 5 GiB; the admin gauge is wrong if the plan differs |
-| 6a | **Run one real upload** from `/studio` on the preview and confirm a job row and `staging/` files appear | Not done; blocked by item 1 |
-| 6 | **Test the waiting-list redirect** with a second, unapproved Google account | Not tried yet; expect the message, then the home page |
-| 7 | **Confirm the CORS preview address** | Only the stable `dev` alias was allowed; add the exact URL if an upload ever fails on a CORS error |
-
-### B. Before anyone but you uses it
-| # | Task | Notes |
-| --- | --- | --- |
-| 8 | **The worker** (FFmpeg normalise and join, faster-whisper captions, burn-in, finalise, keep latest 5) | Separate plan (pipeline Phase 2); needs the worker host decision. Without it no video is ever produced |
+| 1 | **The worker** (FFmpeg normalise and join, faster-whisper captions, burn-in, finalise, keep latest 5) | The blocker: a started job stays `queued` forever (`claim_next_job` exists but nothing calls it). Needs its own plan and a host decision, since Vercel Functions are not suited to long video jobs |
+| 2 | **Decide what Edit does** on a video tile | Currently disabled ("coming soon"). Only the finished video is kept, not the source clips |
+| 3 | **Decide on a "Project name" box** in the New video panel | Needs a `title` column (migration `0004`, dev first). Until then the name is the file name without its extension |
+| 4 | **Allow preview addresses in the `dev` bucket CORS** | Each deployment has its own address and uploads fail on one that is not listed. Use the stable `lakhi-git-dev-…vercel.app` address, or try an origin pattern |
+| 5 | **Revoke the old `dev` credential** `sublimer-dev-app` | Its secret was shown in chat; you chose to leave it for now |
+| 6 | **Set `STORAGE_CAPACITY_BYTES`** to your plan's allowance | The default is 5 GiB; the admin gauge is wrong if the plan differs |
+| 7 | **Test the waiting-list redirect** with a second, unapproved Google account | Not tried yet; expect the message, then the home page |
+| 8 | **Real thumbnails** from the worker | Tiles currently load each video to show its first frame; a stored poster image is lighter once there are many videos |
 | 9 | **Agree stage and error names with the worker** (`STAGE_TEXT`, `ERROR_TEXT` in `lib/studio/rules.ts`) | Unknown codes show a generic sentence |
-| 10 | **Do not approve friends for the studio yet** | Queued jobs spend their 5 a month |
-| 11 | **Schedule the reaper** (`python -m app.maintenance`) | Removes abandoned uploads; needed once real users exist |
+| 10 | **Schedule the reaper** (`python -m app.maintenance`) | Abandoned uploads (like the one left by the CORS failure) stay counted as open for 30 minutes, then wait for a manual run |
 
-### C. Going live on `sublimer.app` (ask before touching production)
+### B. Going live on `sublimer.app` (ask before touching production)
 | # | Task | Notes |
 | --- | --- | --- |
-| 12 | **Production bucket (Phase B of `STORAGE-BUCKET-SETUP-PLAN.md`)**: `sublimer-prod`, its own credential, CORS for `sublimer.app` and `www.sublimer.app` only, Production variables | Secrets are set by you or piped with `--sensitive` |
-| 13 | **Merge `dev` to `main`** (you do this) and run the live checks on `sublimer.app`: signed-out `/admin` and `/studio` show 404/401, approved account lands on `/studio`, upload reaches "In the queue" | This was step 5 of the admin plan and was never run |
+| 11 | **Production bucket (Phase B of `STORAGE-BUCKET-SETUP-PLAN.md`)**: `sublimer-prod`, its own credential, CORS for `sublimer.app` and `www.sublimer.app` only, Production variables | Secrets set by you or piped with `--sensitive` |
+| 12 | **Do not approve friends for the studio** until the worker works | Queued jobs spend their 5 a month |
+| 13 | **Merge `dev` to `main`** (you do this), then live checks on `sublimer.app`: signed-out `/admin` and `/studio` show 404/401, approved account lands on `/studio`, upload reaches "In the queue" | Step 5 of the admin plan was never run |
+| 14 | **Remove or keep the sample videos** | They exist only in `dev`; nothing to do for production |
 
-### D. Later
+### C. Later
 | # | Task | Notes |
 | --- | --- | --- |
-| 14 | **Database tests**: set `TEST_DATABASE_URL` to the `dev` branch and run `pytest` (45 are skipped) | The quota and approval rules are only checked by hand SQL so far |
-| 15 | **Component and end-to-end tests** for the studio | Only the upload rules have tests (9) |
-| 16 | **Quota reset action for testing** | Admin plan, Phase E; until then, re-test limits with a separate account |
-| 17 | **Pricing page copy** still lists "3 v2 feature videos / month" | Reword when the studio goes public |
-| 18 | **Waiting-list approval emails** | No mail service yet; you tell people to sign in |
-| 19 | **`npm audit` warnings** after adding vitest | Not reviewed (dev-tool dependencies) |
-| 20 | **Inspiration video slot, caption style choice and SRT download** | v2; hidden or fixed for now |
+| 15 | **Database tests**: set `TEST_DATABASE_URL` to the `dev` branch and run `pytest` (45 are skipped) | Quota and approval rules are only checked by hand SQL so far |
+| 16 | **Component and end-to-end tests** for the studio | Only the upload rules have tests (9) |
+| 17 | **Quota reset action for testing** | Admin plan, Phase E; until then, re-test limits with a separate account |
+| 18 | **Pricing page copy** still lists "3 v2 feature videos / month" | Reword when the studio goes public |
+| 19 | **Waiting-list approval emails** | No mail service yet; you tell people to sign in |
+| 20 | **`npm audit` warnings** after adding vitest | Not reviewed (dev-tool dependencies) |
+| 21 | **Ruff reports 35 style warnings** when run without the project config | Mostly FastAPI `Depends` defaults in untouched files; confirm the project's lint command |
+| 22 | **Inspiration video slot, caption style choice and SRT download** | v2; hidden or fixed for now |
