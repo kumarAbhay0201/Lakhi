@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ApiError } from "../../lib/api";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   cancelJob, createJob, downloadLink, friendlyError, getJob, listVideos, projectName, recentJobs, startJob,
@@ -32,7 +33,7 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
   const [sheet, setSheet] = useState(false);
   const [videos, setVideos] = useState<VideoItem[] | null>(null);
   const [videosError, setVideosError] = useState<string | null>(null);
-  const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [previews, setPreviews] = useState<Record<string, { url?: string; err?: string }>>({});
   const created = useRef<CreateJobResponse | null>(null);
   const aborter = useRef<AbortController | null>(null);
   const filesRef = useRef<Picked[]>([]);
@@ -55,8 +56,12 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
     videos.forEach((v) => {
       if (previews[v.id]) return;
       downloadLink(v.id, true)
-        .then(({ url }) => { if (!cancelled) setPreviews((p) => ({ ...p, [v.id]: url })); })
-        .catch(() => undefined); // a missing preview just leaves the plain frame
+        .then(({ url }) => { if (!cancelled) setPreviews((p) => ({ ...p, [v.id]: { url } })); })
+        .catch((e) => {
+          if (cancelled) return;
+          console.error("studio: preview link failed", e);
+          setPreviews((p) => ({ ...p, [v.id]: { err: e instanceof ApiError ? `link ${e.status}` : "link failed" } }));
+        });
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -357,18 +362,29 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
                 onMouseEnter={(e) => e.currentTarget.querySelector("video")?.play().catch(() => undefined)}
                 onMouseLeave={(e) => { const el = e.currentTarget.querySelector("video"); if (el) { el.pause(); el.currentTime = 0.1; } }}
               >
-                {previews[v.id] ? (
-                  <video className="st-preview" src={`${previews[v.id]}#t=0.1`} muted loop playsInline preload="metadata" aria-hidden="true" />
+                {previews[v.id]?.url ? (
+                  <video
+                    className="st-preview"
+                    src={previews[v.id].url}
+                    muted
+                    loop
+                    playsInline
+                    preload="auto"
+                    aria-hidden="true"
+                    // Seeking a hair past zero makes the browser paint the first frame.
+                    onLoadedMetadata={(e) => { e.currentTarget.currentTime = 0.1; }}
+                    onError={() => setPreviews((p) => ({ ...p, [v.id]: { err: "cannot play" } }))}
+                  />
                 ) : null}
+                {previews[v.id]?.err ? <span className="st-preview-err st-mono">preview: {previews[v.id].err}</span> : null}
                 <span className="st-shade" aria-hidden="true" />
                 <span className="st-index st-mono">{String(i + 1).padStart(2, "0")}</span>
-                <span className="st-spec st-mono">{v.width && v.height ? `${v.width}×${v.height}` : "MP4"}</span>
+                <span className="st-spec st-mono">
+                  {new Date(v.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                </span>
                 <div className="st-info">
                   <b title={v.filename}>{projectName(v.filename)}</b>
-                  <span className="st-mono">
-                    {new Date(v.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-                    {" · "}{v.duration_ms ? formatClock(v.duration_ms / 1000) : "--:--"} · {formatSize(v.size_bytes)}
-                  </span>
+                  <span className="st-mono">{v.duration_ms ? formatClock(v.duration_ms / 1000) : "--:--"} · {formatSize(v.size_bytes)}</span>
                 </div>
                 <div className="st-actions">
                   <button type="button" disabled title="Editing is coming soon">Edit</button>
