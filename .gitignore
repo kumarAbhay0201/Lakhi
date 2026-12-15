@@ -36,3 +36,6 @@ frontend/app/Dark Theme Creator Branding Board.png
 .vercel/
 .vercel
 .env*
+
+# Local sample videos (never commit)
+/sample/
