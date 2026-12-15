@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  cancelJob, createJob, downloadLink, friendlyError, getJob, listVideos, recentJobs, startJob,
+  cancelJob, createJob, downloadLink, friendlyError, getJob, listVideos, projectName, recentJobs, startJob,
   type CreateJobResponse, type JobStatus, type VideoItem,
 } from "../../lib/studio/api";
 import {
@@ -32,6 +32,7 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
   const [sheet, setSheet] = useState(false);
   const [videos, setVideos] = useState<VideoItem[] | null>(null);
   const [videosError, setVideosError] = useState<string | null>(null);
+  const [previews, setPreviews] = useState<Record<string, string>>({});
   const created = useRef<CreateJobResponse | null>(null);
   const aborter = useRef<AbortController | null>(null);
   const filesRef = useRef<Picked[]>([]);
@@ -46,6 +47,20 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
       .catch((e) => { if (!cancelled) setVideosError(friendlyError(e)); });
     return () => { cancelled = true; };
   }, [videoRefresh]);
+
+  // Preview frames: a short-lived inline link per video, shown as the first frame of a muted <video>.
+  useEffect(() => {
+    if (!videos) return;
+    let cancelled = false;
+    videos.forEach((v) => {
+      if (previews[v.id]) return;
+      downloadLink(v.id, true)
+        .then(({ url }) => { if (!cancelled) setPreviews((p) => ({ ...p, [v.id]: url })); })
+        .catch(() => undefined); // a missing preview just leaves the plain frame
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [videos]);
 
   // Escape closes the panel, except while clips are uploading.
   useEffect(() => {
@@ -336,12 +351,24 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
 
           {(videos ?? []).map((v, i) => (
             <li key={v.id}>
-              <article className="st-tile st-video" tabIndex={0}>
+              <article
+                className="st-tile st-video"
+                tabIndex={0}
+                onMouseEnter={(e) => e.currentTarget.querySelector("video")?.play().catch(() => undefined)}
+                onMouseLeave={(e) => { const el = e.currentTarget.querySelector("video"); if (el) { el.pause(); el.currentTime = 0.1; } }}
+              >
+                {previews[v.id] ? (
+                  <video className="st-preview" src={`${previews[v.id]}#t=0.1`} muted loop playsInline preload="metadata" aria-hidden="true" />
+                ) : null}
+                <span className="st-shade" aria-hidden="true" />
                 <span className="st-index st-mono">{String(i + 1).padStart(2, "0")}</span>
                 <span className="st-spec st-mono">{v.width && v.height ? `${v.width}×${v.height}` : "MP4"}</span>
-                <div className="st-info st-mono">
-                  <b>{new Date(v.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</b>
-                  <span>{v.duration_ms ? formatClock(v.duration_ms / 1000) : "--:--"} · {formatSize(v.size_bytes)}</span>
+                <div className="st-info">
+                  <b title={v.filename}>{projectName(v.filename)}</b>
+                  <span className="st-mono">
+                    {new Date(v.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                    {" · "}{v.duration_ms ? formatClock(v.duration_ms / 1000) : "--:--"} · {formatSize(v.size_bytes)}
+                  </span>
                 </div>
                 <div className="st-actions">
                   <button type="button" disabled title="Editing is coming soon">Edit</button>
