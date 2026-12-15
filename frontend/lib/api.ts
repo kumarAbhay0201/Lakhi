@@ -21,12 +21,22 @@ function tokenExpiry(token: string): number {
   }
 }
 
+let inflight: Promise<string> | null = null;
+
 async function bearer(forceNew = false): Promise<string> {
   if (!forceNew && cached && cached.expiresAt - Date.now() > 60_000) return cached.token;
-  const token = await getBackendToken();
-  if (!token) throw new ApiError(401, "Signed out.");
-  cached = { token, expiresAt: tokenExpiry(token) };
-  return token;
+  // Calls made at the same moment (page and account menu) share one token request.
+  inflight ??= (async () => {
+    try {
+      const token = await getBackendToken();
+      if (!token) throw new ApiError(401, "Signed out.");
+      cached = { token, expiresAt: tokenExpiry(token) };
+      return token;
+    } finally {
+      inflight = null;
+    }
+  })();
+  return inflight;
 }
 
 export function clearApiToken(): void {

@@ -13,11 +13,20 @@ export const authClient = createAuthClient();
  * reject it with a 401.
  */
 export async function getBackendToken(): Promise<string | null> {
+  // The auth client keeps its own in-memory session cache and answers getSession from it
+  // whatever the query says. If an earlier call (for example the avatar lookup) cached a
+  // response without the JWT header, the token here would be the opaque session token and
+  // the backend would answer 401. "X-Force-Fetch" makes the client skip that cache.
   const { data, error } = await authClient.getSession({
     query: { disableCookieCache: true },
+    fetchOptions: { headers: { "X-Force-Fetch": "1" } },
   });
   if (error) throw error;
-  return data?.session.token ?? null;
+  const token = data?.session.token ?? null;
+  if (token && token.split(".").length !== 3) {
+    throw new Error("Could not get a sign-in token. Please sign in again.");
+  }
+  return token;
 }
 
 export async function registerForWaitingList(token: string): Promise<string> {
