@@ -314,11 +314,6 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
       </header>
 
       <main className="st-stage">
-        <div className="st-meta-row">
-          <span>Your videos</span>
-          <span>{videos ? `${videos.length} of 5 kept` : "…"}</span>
-        </div>
-
         <ul className="st-grid" aria-label="Your latest videos">
           <li>
             <button
@@ -404,6 +399,8 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
           <p className="st-note">You have an unfinished upload. <button className="studio-link" onClick={discardStale}>Cancel it</button></p>
         ) : null}
       </main>
+
+      <p className="st-kept st-mono" aria-live="polite">{videos ? `${videos.length} of 5 kept` : ""}</p>
 
       {sheet ? (
         <div className="st-overlay" role="presentation" onMouseDown={() => phase !== "working" && closeSheet()}>

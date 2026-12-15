@@ -391,3 +391,5 @@ i.admin-chart-other { background: rgba(245,245,247,.28); }
 .st-actions { z-index: 2; }
 @media (hover: none) { .st-actions { position: absolute; inset: auto 12px 56px 12px; padding: 0; background: none; } }
 .st-preview-err { position: absolute; top: 46%; right: 8px; left: 8px; z-index: 1; color: #ffb3bd; font-size: 10px; text-align: center; }
+.st-kept { position: fixed; right: 24px; bottom: 16px; margin: 0; color: var(--muted); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; pointer-events: none; }
+@media (max-width: 760px) { .st-kept { right: 14px; bottom: 10px; } }
