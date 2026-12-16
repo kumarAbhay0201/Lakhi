@@ -1,6 +1,8 @@
 # Review room plan: hands-on caption editing
 
-Written 2026-12-16. Status: proposal for review. Nothing here is built.
+Written 2026-12-16, updated 2026-12-17. Status: **parked.** The screen works as a local demo
+(`/studio/reviewroom/demo`, development only). It is not connected to real jobs. Open items are in section 8;
+sections 1 to 7 are the design.
 
 ## 1. The idea
 
@@ -109,21 +111,31 @@ frame with an exported frame. Fallback: an HTML overlay that is close but not ex
 - Gemini checking (not decided) would run at the end of *prepare* and show its suggestions highlighted in the
   script, for the user to accept or reject.
 
-## 8. Build order
+## 8. Parked: what is left (2026-12-17)
 
-| Step | Work | Done when |
+Built so far (removed from the list): script editing as a document, five styles with size and position, live preview that
+matched one exported frame, timeline (seek and select), undo and redo, and the worker's `prepare` and `render` on local files.
+
+### Open problem
+| # | Problem | What is known |
 | --- | --- | --- |
-| 1 | Preview-match spike (section 6) | Browser and exported frames look the same |
-| 2 | Migration, captions API, tests | Words can be read and saved on `dev` |
-| 3 | Worker *prepare* connected to the queue | Make captions on `/studio` creates a project |
-| 4 | Review room: player, script, styles | An edited word shows on the video at once |
-| 5 | Export (*render*) and download | The downloaded MP4 matches the preview |
-| 6 | Timeline v1 | Click a block, the video seeks and the word is selected |
-| 7 | Timeline v2, Gemini suggestions | Later |
+| 1 | **The video preview is not visible on your screen** (sound and captions work) | Not reproduced: it plays in automated Chrome and Edge on the same PC, start to end. Painting frames onto a canvas did not fix it for you. Needed next: a screenshot, the browser and version, whether a paused frame shows, and the result in an Incognito window |
 
-## 9. Decisions needed
+### Connect (in this order)
+| # | Task | Why it is not a quick one |
+| --- | --- | --- |
+| 2 | **Save captions for a real video**: migration `0004` (`base_object_key`, `title`, `video_captions`), read and save API, `vercel.json` rewrites | Everything below needs the words and the clean video to be stored |
+| 3 | **Worker picks up Make captions** (`prepare`), then the page opens `/studio/reviewroom/[videoId]` | Needs `worker/.env` with the `dev` database URL and storage keys |
+| 4 | **Export button**: queue a `render` job, worker burns the captions, then download | Depends on 2 and 3. In the demo it only says it is not connected |
+| 5 | **Edit button on the studio tiles** opens the review room | The link is small, but it needs 2 and 3. The two sample videos have no stored words and already carry their own text |
 
-1. Burn captions only on **Export** (recommended), or also make a default captioned video straight away?
-2. Are the five styles and the size and position controls right?
-3. Is timeline v1 (seek and select, no dragging) enough for the first release? (Recommended: yes.)
-4. Should Gemini suggestions be part of the first release or come after? (Recommended: after.)
+### Later
+| # | Task |
+| --- | --- |
+| 6 | Timeline: drag block edges, split and merge |
+| 7 | Gemini suggestions (accept or reject in the script) |
+| 8 | Worker host for production |
+
+## 9. Decisions (settled 2026-12-16)
+
+Burn captions only on Export; five styles with size and position; timeline without dragging first; Gemini later.
