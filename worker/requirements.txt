@@ -1,0 +1,4 @@
+# Worker-only dependencies. Kept out of backend/requirements.txt so the Vercel API stays small.
+faster-whisper>=1.0,<2.0
+av>=11,<16  # newer PyAV drops an argument faster-whisper still passes
+imageio-ffmpeg>=0.5,<1.0  # ships an FFmpeg binary, so no system install is needed
