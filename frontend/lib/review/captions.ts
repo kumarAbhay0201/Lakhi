@@ -65,7 +65,7 @@ export function buildAss(lines: Line[], look: Look): string {
   return [...header, ...events].join("\n") + "\n";
 }
 
-const PARAGRAPH_LINES = 4;
+const PARAGRAPH_LINES = 9;
 const MAX_SCRIPT_WORDS = 3000;
 
 const lengthOf = (words: string[]) => words.reduce((n, w) => n + w.length, 0);

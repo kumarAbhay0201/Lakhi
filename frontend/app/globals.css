@@ -409,10 +409,10 @@ i.admin-chart-other { background: rgba(245,245,247,.28); }
 .rr-title { margin: 0; color: rgba(245,245,247,.42); font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
 .rr-script-body { flex: 1; min-height: 0; overflow-y: auto; padding-right: 8px; }
 .rr-doc { position: relative; min-height: 100%; }
-.rr-doc-marks, .rr-doc textarea { margin: 0; border: 0; padding: 0; font: 400 16px/1.9 Arial, Helvetica, sans-serif; letter-spacing: normal; white-space: pre-wrap; overflow-wrap: break-word; }
+.rr-doc-marks, .rr-doc textarea { margin: 0; border: 0; padding: 0; font: 400 15px/1.65 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; letter-spacing: .005em; white-space: pre-wrap; overflow-wrap: break-word; }
 .rr-doc-marks { color: transparent; user-select: none; pointer-events: none; }
 .rr-doc-marks mark { border-radius: 4px; background: rgba(235,77,100,.34); color: transparent; box-shadow: 0 0 0 2px rgba(235,77,100,.34); }
-.rr-doc textarea { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; resize: none; outline: none; background: transparent; color: rgba(245,245,247,.94); caret-color: var(--coral-bright); }
+.rr-doc textarea { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; resize: none; outline: none; background: transparent; color: rgba(245,245,247,.86); caret-color: var(--coral-bright); }
 .rr-doc textarea::selection { background: rgba(235,77,100,.45); }
 .rr-styles { grid-area: styles; gap: 10px; overflow-y: auto; }
 .rr-styles h3 { margin-top: 4px; }
@@ -477,3 +477,8 @@ i.admin-chart-other { background: rgba(245,245,247,.28); }
   .rr-top .st-brand-name, .rr-top .st-brand-page, .rr-top .st-brand-sep { display: none; }
   .rr-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+.rr-script { padding-right: 10px; padding-left: 22px; }
+.rr-doc { max-width: 62ch; }
+.rr-frame video, .rr-frame canvas { position: absolute; inset: 0; }
+.rr-frame .rr-picture { z-index: 1; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.rr-frame canvas:not(.rr-picture) { z-index: 2; pointer-events: none; }

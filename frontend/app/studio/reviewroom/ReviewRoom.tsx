@@ -55,6 +55,7 @@ export default function ReviewRoom({
   const [notice, setNotice] = useState("");
 
   const video = useRef<HTMLVideoElement>(null);
+  const picture = useRef<HTMLCanvasElement>(null);
   const renderer = useRef<JASSUB | null>(null);
   const track = useRef("");
   const scroller = useRef<HTMLDivElement>(null);
@@ -96,17 +97,27 @@ export default function ReviewRoom({
 
   useEffect(() => onSave(history[at]), [history, at, onSave]);
 
-  // Smooth playhead while playing.
+  // Some graphics drivers show a black rectangle for a playing <video> (sound and captions still
+  // work). Painting each frame onto a canvas does not depend on that hardware video layer.
+  const paint = useCallback(() => {
+    const el = video.current;
+    const canvas = picture.current;
+    if (!el || !canvas || el.readyState < 2) return;
+    canvas.getContext("2d")?.drawImage(el, 0, 0, canvas.width, canvas.height);
+  }, []);
+
+  // Smooth playhead and picture while playing.
   useEffect(() => {
     if (!playing) return;
     let frame = 0;
     const tick = () => {
       setTime(video.current?.currentTime ?? 0);
+      paint();
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playing]);
+  }, [playing, paint]);
 
   // Keep the playhead in view on the timeline.
   useEffect(() => {
@@ -303,9 +314,11 @@ export default function ReviewRoom({
             onClick={toggle}
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
-            onSeeked={(e) => setTime(e.currentTarget.currentTime)}
+            onSeeked={(e) => { setTime(e.currentTarget.currentTime); paint(); }}
+            onLoadedData={paint}
             onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
           />
+          <canvas ref={picture} className="rr-picture" width={720} height={1280} aria-hidden="true" />
         </div>
       </section>
 
