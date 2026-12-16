@@ -65,23 +65,110 @@ export function buildAss(lines: Line[], look: Look): string {
   return [...header, ...events].join("\n") + "\n";
 }
 
-/**
- * Replace one word. Empty text deletes it (and the line, if it was the last word).
- * Several words share the old word's time in proportion to their length.
- */
-export function editWord(lines: Line[], lineId: number, index: number, text: string): Line[] {
-  return lines.flatMap((line) => {
-    if (line.id !== lineId) return [line];
-    const old = line.words[index];
-    const parts = text.trim().split(/\s+/).filter(Boolean).map((p) => p.slice(0, MAX_WORD_LENGTH));
-    const total = parts.reduce((n, p) => n + p.length, 0);
-    let at = old.start;
-    const replacement = parts.map((part) => {
-      const start = at;
-      at += ((old.end - old.start) * part.length) / total;
-      return { text: part, start, end: at };
-    });
-    const words = [...line.words.slice(0, index), ...replacement, ...line.words.slice(index + 1)];
-    return words.length ? [{ ...line, words }] : [];
+const PARAGRAPH_LINES = 4;
+const MAX_SCRIPT_WORDS = 3000;
+
+const lengthOf = (words: string[]) => words.reduce((n, w) => n + w.length, 0);
+
+/** The script as a document: sentences grouped into paragraphs, no timestamps. */
+export function scriptText(lines: Line[]): string {
+  let out = "";
+  let inParagraph = 0;
+  lines.forEach((line, i) => {
+    const text = line.words.map((w) => w.text).join(" ");
+    if (i === 0) out = text;
+    else if (inParagraph >= PARAGRAPH_LINES && /[.?!]$/.test(out)) {
+      out += `\n\n${text}`;
+      inParagraph = 0;
+    } else out += ` ${text}`;
+    inParagraph += 1;
   });
+  return out;
+}
+
+type Placed = Word & { line: number };
+
+/** Share the time from `start` to `end` between words, in proportion to their length. */
+function spread(texts: string[], start: number, end: number, lineFor: (i: number) => number): Placed[] {
+  let at = start;
+  return texts.map((text, i) => {
+    const from = at;
+    at += ((end - start) * text.length) / lengthOf(texts);
+    return { text, start: from, end: at, line: lineFor(i) };
+  });
+}
+
+/**
+ * Turn an edited script back into timed captions. Words that did not change keep their time;
+ * changed words take the time of the words they replaced; added words borrow from the word before.
+ */
+export function applyScript(lines: Line[], script: string): Line[] {
+  const old: Placed[] = lines.flatMap((l) => l.words.map((w) => ({ ...w, line: l.id })));
+  const next = script.split(/\s+/).filter(Boolean).slice(0, MAX_SCRIPT_WORDS).map((w) => w.slice(0, MAX_WORD_LENGTH));
+  if (!old.length || !next.length) return [];
+
+  // Longest common subsequence: which words are untouched.
+  const lcs = Array.from({ length: old.length + 1 }, () => new Array<number>(next.length + 1).fill(0));
+  for (let i = old.length - 1; i >= 0; i--) {
+    for (let j = next.length - 1; j >= 0; j--) {
+      lcs[i][j] = old[i].text === next[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+
+  const out: Placed[] = [];
+  let gone: Placed[] = [];
+  let added: string[] = [];
+  const flush = (following?: Placed) => {
+    if (added.length && gone.length) {
+      const removed = gone;
+      if (removed.length === added.length) {
+        added.forEach((text, k) => out.push({ ...removed[k], text }));
+      } else {
+        out.push(...spread(added, removed[0].start, removed[removed.length - 1].end, (k) =>
+          removed[Math.floor((k * removed.length) / added.length)].line));
+      }
+    } else if (added.length) {
+      const before = out.pop();
+      if (before) {
+        out.push(...spread([before.text, ...added], before.start, before.end, () => before.line));
+      } else if (following) {
+        const shared = spread([...added, following.text], following.start, following.end, () => following.line);
+        Object.assign(following, shared.pop());
+        out.push(...shared);
+      }
+    }
+    gone = [];
+    added = [];
+  };
+
+  let i = 0;
+  let j = 0;
+  while (i < old.length || j < next.length) {
+    if (i < old.length && j < next.length && old[i].text === next[j]) {
+      const kept = { ...old[i] };
+      flush(kept);
+      out.push(kept);
+      i++;
+      j++;
+    } else if (j >= next.length || (i < old.length && lcs[i + 1][j] >= lcs[i][j + 1])) {
+      gone.push(old[i++]);
+    } else {
+      added.push(next[j++]);
+    }
+  }
+  flush();
+
+  // Group back into caption lines, splitting any line that grew too long.
+  let freeId = Math.max(...lines.map((l) => l.id)) + 1;
+  const result: Line[] = [];
+  let source = Number.NaN;
+  for (const { line, ...word } of out) {
+    const current = result[result.length - 1];
+    const full = current && (current.words.length >= 6 || lengthOf(current.words.map((w) => w.text)) + word.text.length > 32);
+    if (!current || line !== source || full) {
+      result.push({ id: current && line === source ? freeId++ : line, words: [word] });
+      source = line;
+    } else current.words.push(word);
+  }
+  return result;
 }

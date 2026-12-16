@@ -4,16 +4,33 @@ import Link from "next/link";
 import type JASSUB from "jassub";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  buildAss, editWord, lineEnd, lineStart, MAX_WORD_LENGTH, STYLES,
+  applyScript, buildAss, lineEnd, lineStart, scriptText, STYLES,
   type Line, type Look, type PositionId, type SizeId, type StyleId,
 } from "../../../lib/review/captions";
 
 export type Project = { name: string; duration: number; look: Look; lines: Line[] };
 type Snapshot = { lines: Line[]; look: Look };
-type Selected = { lineId: number; index: number } | null;
 
 const FONTS = Object.values(STYLES).map((s) => `/fonts/captions/${s.file}`);
-const PARAGRAPH_LINES = 4;
+
+const ICONS = {
+  play: <path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none" />,
+  pause: <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none" />,
+  undo: <path d="M9 7 4 12l5 5M4.5 12H14a5.5 5.5 0 0 1 0 11" transform="translate(0 -3)" />,
+  redo: <path d="m15 7 5 5-5 5M19.5 12H10a5.5 5.5 0 0 0 0 11" transform="translate(0 -3)" />,
+};
+
+function Icon({ name }: { name: keyof typeof ICONS }) {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {ICONS[name]}
+    </svg>
+  );
+}
+
+// The preview draws for the frame on screen, so seek to the first frame at or after a word starts.
+const FPS = 30;
+const frameAt = (seconds: number) => Math.ceil(seconds * FPS) / FPS + 0.001;
 
 const clock = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
@@ -31,8 +48,9 @@ export default function ReviewRoom({
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(project.duration);
   const [playing, setPlaying] = useState(false);
-  const [selected, setSelected] = useState<Selected>(null);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState<string | null>(null); // the script while it has the cursor
+  const script = useRef<HTMLTextAreaElement>(null);
+  const lastTyped = useRef(0);
   const [zoom, setZoom] = useState(140); // timeline pixels per second
   const [notice, setNotice] = useState("");
 
@@ -112,11 +130,27 @@ export default function ReviewRoom({
   }, []);
 
   const commit = (next: Snapshot) => {
+    lastTyped.current = 0;
+    setDraft(null);
     setHistory((h) => [...h.slice(0, at + 1), next]);
     setAt(at + 1);
   };
-  const undo = useCallback(() => setAt((i) => Math.max(0, i - 1)), []);
-  const redo = useCallback(() => setAt((i) => Math.min(history.length - 1, i + 1)), [history.length]);
+  const undo = useCallback(() => { lastTyped.current = 0; setDraft(null); setAt((i) => Math.max(0, i - 1)); }, []);
+  const redo = useCallback(() => { lastTyped.current = 0; setDraft(null); setAt((i) => Math.min(history.length - 1, i + 1)); }, [history.length]);
+
+  /** A burst of typing is one undo step, always worked out from the captions before the burst. */
+  function type(value: string) {
+    setDraft(value);
+    video.current?.pause();
+    const now = Date.now();
+    const sameBurst = now - lastTyped.current < 1000 && at > 0 && at === history.length - 1;
+    lastTyped.current = now;
+    const base = history[sameBurst ? at - 1 : at];
+    const next = { look, lines: applyScript(base.lines, value) };
+    if (!next.lines.length) return; // an empty script keeps the last captions until something is typed
+    setHistory((h) => [...h.slice(0, sameBurst ? at : at + 1), next]);
+    if (!sameBurst) setAt(at + 1);
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -133,35 +167,48 @@ export default function ReviewRoom({
     return () => window.removeEventListener("keydown", onKey);
   }, [toggle, undo, redo]);
 
-  function select(line: Line, index: number) {
-    video.current?.pause();
-    setSelected({ lineId: line.id, index });
-    setDraft(line.words[index].text);
-    seek(line.words[index].start + 0.01);
-  }
-
-  function finishEdit(cancel = false) {
-    if (!selected) return;
-    const word = lines.find((l) => l.id === selected.lineId)?.words[selected.index];
-    setSelected(null);
-    if (!cancel && word && draft.trim() !== word.text) {
-      commit({ look, lines: editWord(lines, selected.lineId, selected.index, draft) });
-    }
-  }
-
+  const text = draft ?? scriptText(lines);
+  const flat = useMemo(() => lines.flatMap((l) => l.words), [lines]);
   const activeLine = lines.findIndex((l, i) => time >= lineStart(l) && time < lineEnd(lines, i));
-  const activeWord = activeLine < 0 ? -1 : lines[activeLine].words.reduce((found, w, i) => (time >= w.start ? i : found), 0);
+  const activeWord = flat.reduce((found, w, i) => (time >= w.start && time < w.end + 0.15 ? i : found), -1);
+  // Words and the spaces between them, so the highlight layer lines up with the typed text.
+  const tokens = useMemo(() => text.split(/(\s+)/), [text]);
 
-  const paragraphs = useMemo(() => {
-    const out: Line[][] = [];
-    lines.forEach((line) => {
-      const last = out[out.length - 1];
-      const ended = last && /[.?!]$/.test(last[last.length - 1].words.at(-1)!.text);
-      if (!last || (ended && last.length >= PARAGRAPH_LINES)) out.push([line]);
-      else last.push(line);
-    });
-    return out;
-  }, [lines]);
+  /** Start and end character of the n-th word in the script. */
+  function rangeOf(first: number, last: number): [number, number] {
+    let at = 0;
+    let n = -1;
+    let from = 0;
+    for (const token of tokens) {
+      if (token.trim()) {
+        n += 1;
+        if (n === first) from = at;
+        if (n === last) return [from, at + token.length];
+      }
+      at += token.length;
+    }
+    return [from, at];
+  }
+
+  /** Clicking in the script moves the video to that word. */
+  function seekToCaret() {
+    const el = script.current;
+    if (!el || el.selectionStart !== el.selectionEnd) return;
+    const index = el.value.slice(0, el.selectionStart).split(/\s+/).filter(Boolean).length;
+    const inside = /\S$/.test(el.value.slice(0, el.selectionStart));
+    const word = flat[Math.min(flat.length - 1, inside ? index - 1 : index)];
+    if (word) seek(frameAt(word.start));
+  }
+
+  /** Clicking a timeline block selects its words in the script. */
+  function selectLine(index: number) {
+    video.current?.pause();
+    seek(frameAt(lineStart(lines[index])));
+    const first = lines.slice(0, index).reduce((n, l) => n + l.words.length, 0);
+    const [from, to] = rangeOf(first, first + lines[index].words.length - 1);
+    script.current?.focus();
+    script.current?.setSelectionRange(from, to);
+  }
 
   return (
     <div className="rr">
@@ -176,51 +223,45 @@ export default function ReviewRoom({
         </Link>
         <div className="rr-top-actions">
           <span className="rr-saved st-mono">{notice || "Saved"}</span>
-          <button className="rr-btn" onClick={undo} disabled={at === 0} title="Undo (Ctrl+Z)">Undo</button>
-          <button className="rr-btn" onClick={redo} disabled={at === history.length - 1} title="Redo (Ctrl+Shift+Z)">Redo</button>
+          <button className="rr-btn rr-icon" onClick={undo} disabled={at === 0} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
+          <button className="rr-btn rr-icon" onClick={redo} disabled={at === history.length - 1} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon name="redo" /></button>
           <button className="rr-btn rr-primary" onClick={() => setNotice(onExport())}>Export</button>
         </div>
       </header>
 
       <section className="rr-script" aria-label="Script">
-        <p className="studio-label">Script <em>click a word to edit</em></p>
+        <h2 className="rr-title">Script</h2>
         <div className="rr-script-body">
-          {paragraphs.map((para) => (
-            <p key={para[0].id}>
-              {para.map((line) =>
-                line.words.map((word, i) => {
-                  const editing = selected?.lineId === line.id && selected.index === i;
-                  const speaking = activeLine >= 0 && lines[activeLine].id === line.id && activeWord === i;
-                  return editing ? (
-                    <input
-                      key={`${line.id}-${i}`}
-                      className="rr-word-input"
-                      value={draft}
-                      autoFocus
-                      size={Math.max(2, draft.length)}
-                      maxLength={MAX_WORD_LENGTH * 2}
-                      aria-label="Edit word"
-                      onChange={(e) => setDraft(e.target.value)}
-                      onBlur={() => finishEdit()}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") finishEdit();
-                        if (e.key === "Escape") finishEdit(true);
-                      }}
-                    />
-                  ) : (
-                    <button key={`${line.id}-${i}`} type="button" className={`rr-word${speaking ? " on" : ""}`} onClick={() => select(line, i)}>
-                      {word.text}
-                    </button>
-                  );
-                }),
-              )}
-            </p>
-          ))}
+          <div className="rr-doc">
+            <div className="rr-doc-marks" aria-hidden="true">
+              {tokens.map((token, i) => {
+                const n = tokens.slice(0, i + 1).filter((t) => t.trim()).length - 1;
+                return token.trim() && n === activeWord ? <mark key={i}>{token}</mark> : <span key={i}>{token}</span>;
+              })}
+              {"\n "}
+            </div>
+            <textarea
+              ref={script}
+              value={text}
+              aria-label="Caption script"
+              onChange={(e) => type(e.target.value)}
+              onFocus={() => setDraft(text)}
+              onBlur={() => { setDraft(null); lastTyped.current = 0; }}
+              onClick={seekToCaret}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && ["z", "y"].includes(e.key.toLowerCase())) {
+                  e.preventDefault();
+                  if (e.shiftKey || e.key.toLowerCase() === "y") redo();
+                  else undo();
+                }
+              }}
+            />
+          </div>
         </div>
       </section>
 
       <section className="rr-styles" aria-label="Caption style">
-        <p className="studio-label">Style</p>
+        <h2 className="rr-title">Style</h2>
         <div className="rr-style-list">
           {(Object.keys(STYLES) as StyleId[]).map((id) => (
             <button
@@ -234,7 +275,7 @@ export default function ReviewRoom({
             </button>
           ))}
         </div>
-        <p className="studio-label">Size</p>
+        <h3 className="rr-title">Size</h3>
         <div className="rr-seg">
           {(["s", "m", "l"] as SizeId[]).map((id) => (
             <button key={id} className={look.size === id ? "on" : ""} aria-pressed={look.size === id} onClick={() => commit({ lines, look: { ...look, size: id } })}>
@@ -242,7 +283,7 @@ export default function ReviewRoom({
             </button>
           ))}
         </div>
-        <p className="studio-label">Position</p>
+        <h3 className="rr-title">Position</h3>
         <div className="rr-seg">
           {(["top", "middle", "bottom"] as PositionId[]).map((id) => (
             <button key={id} className={look.position === id ? "on" : ""} aria-pressed={look.position === id} onClick={() => commit({ lines, look: { ...look, position: id } })}>
@@ -270,7 +311,7 @@ export default function ReviewRoom({
 
       <section className="rr-timeline" aria-label="Timeline">
         <div className="rr-controls">
-          <button className="rr-btn" onClick={toggle}>{playing ? "Pause" : "Play"}</button>
+          <button className="rr-btn rr-icon" onClick={toggle} title="Play or pause (Space)" aria-label={playing ? "Pause" : "Play"}><Icon name={playing ? "pause" : "play"} /></button>
           <span className="st-mono">{clock(time)} / {clock(duration)}</span>
           <label className="rr-zoom">Zoom <input type="range" min={60} max={320} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label>
         </div>
@@ -292,7 +333,7 @@ export default function ReviewRoom({
                   className={`rr-block${i === activeLine ? " on" : ""}`}
                   style={{ left: lineStart(line) * zoom, width: Math.max(6, (lineEnd(lines, i) - lineStart(line)) * zoom - 2) }}
                   title={line.words.map((w) => w.text).join(" ")}
-                  onClick={(e) => { e.stopPropagation(); select(line, 0); }}
+                  onClick={(e) => { e.stopPropagation(); selectLine(i); }}
                 >
                   {line.words.map((w) => w.text).join(" ")}
                 </button>
