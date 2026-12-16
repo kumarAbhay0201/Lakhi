@@ -40,3 +40,6 @@ frontend/app/Dark Theme Creator Branding Board.png
 
 # Local sample videos (never commit)
 /sample/
+
+# Local review-room demo media (from private sample videos)
+frontend/public/demo/

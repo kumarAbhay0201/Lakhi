@@ -1,0 +1,17 @@
+{
+  "width": 1080,
+  "height": 1920,
+  "sizes": { "s": 0.85, "m": 1, "l": 1.2 },
+  "positions": {
+    "top": { "alignment": 8, "marginV": 250 },
+    "middle": { "alignment": 5, "marginV": 0 },
+    "bottom": { "alignment": 2, "marginV": 440 }
+  },
+  "styles": {
+    "clean": { "label": "Clean", "font": "Poppins SemiBold", "file": "Poppins-SemiBold.ttf", "size": 84, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&H80000000", "borderStyle": 1, "outline": 5, "shadow": 1, "uppercase": false, "highlight": null },
+    "bold": { "label": "Bold pop", "font": "Anton", "file": "Anton-Regular.ttf", "size": 128, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&H80000000", "borderStyle": 1, "outline": 9, "shadow": 2, "uppercase": true, "highlight": null },
+    "highlight": { "label": "Highlight", "font": "Poppins ExtraBold", "file": "Poppins-ExtraBold.ttf", "size": 88, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&H80000000", "borderStyle": 1, "outline": 6, "shadow": 1, "uppercase": false, "highlight": "&H0000DDFF" },
+    "boxed": { "label": "Boxed", "font": "Poppins Medium", "file": "Poppins-Medium.ttf", "size": 76, "primary": "&H00FFFFFF", "outlineColour": "&H30000000", "back": "&H30000000", "borderStyle": 3, "outline": 14, "shadow": 0, "uppercase": false, "highlight": null },
+    "minimal": { "label": "Minimal", "font": "Bebas Neue", "file": "BebasNeue-Regular.ttf", "size": 104, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&H90000000", "borderStyle": 1, "outline": 0, "shadow": 4, "uppercase": false, "highlight": null }
+  }
+}
