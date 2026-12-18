@@ -1,5 +1,9 @@
 # Storage bucket setup plan
 
+> **Superseded 2026-12-18.** Video files now go to Cloudflare R2, not Neon buckets. Follow
+> [`R2-SETUP-AND-ACCESS-PLAN.md`](R2-SETUP-AND-ACCESS-PLAN.md). Do not create the Neon production bucket.
+> The CORS list, smoke checks (section 5) and risks below still apply to R2 unless that plan says otherwise.
+
 Written 2026-12-15. Status: proposal for review. Nothing has been created yet.
 
 ## 1. What we found (read-only checks on Neon)

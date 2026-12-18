@@ -63,3 +63,24 @@ The database change for captions (`0004`) is independent of this: it stores the 
 1. Which of A or B for access? (Recommended: B.)
 2. Is a 1-day expiry on `staging/` right, or do you want a longer window to retry failed jobs?
 3. Do you have a Cloudflare account with R2 enabled already?
+
+## 8. Progress (2026-12-18)
+
+Done through the Cloudflare MCP (account `8b27ea35...`, R2 enabled, no buckets existed before):
+
+- Bucket **`sublimer-dev`** created, location hint `weur`, **private**, the `r2.dev` public URL is **disabled**.
+- CORS rule `browser-upload-and-playback`: origins `sublimer.app`, `www.sublimer.app`, the stable dev preview address and
+  `http://localhost:3000`; methods `PUT`, `GET`, `HEAD`; header `Content-Type`; exposes `ETag`; max age 3600.
+- Lifecycle rule `expire-staging-after-1-day`: delete objects under `staging/` after 86400 s, and abort multipart uploads after the same time.
+- Repo: `.env.example` and the `storage.py` docstring now describe R2. Presigned PUT URLs from boto3 1.44 carry no checksum
+  parameters, so no code change is needed for R2.
+
+Waiting on you (needs a secret, so you create it):
+
+1. Cloudflare dashboard, R2, **Manage API tokens**, create an **Object Read & Write** token scoped to the bucket `sublimer-dev` only.
+2. Put the two values into Vercel Preview (branch `dev`) without printing them, by typing `! vercel env update S3_ACCESS_KEY_ID preview dev --sensitive`
+   and pasting at the prompt, then the same for `S3_SECRET_ACCESS_KEY`. Also add them to `worker/.env`.
+3. Then Claude sets the three non-secret values (`S3_ENDPOINT_URL`, `S3_REGION=auto`, `S3_BUCKET=sublimer-dev`), redeploys the `dev` preview and runs the checks in section 4, step 4.
+
+Not done on purpose: no production bucket, no production env change, nothing deleted. The `dev` database still has 2 videos and 2 job-input
+rows that point at objects in the old Neon `sublimer-dev` bucket; they stay until you decide (see the chat).

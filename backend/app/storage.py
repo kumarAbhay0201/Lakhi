@@ -1,4 +1,4 @@
-"""Neon Object Storage (S3 compatible): presigned URLs and object housekeeping.
+"""Object storage (S3 compatible, Cloudflare R2): presigned URLs and object housekeeping.
 
 Object keys are always built here from server-side ids, never from client input:
     staging/<user>/<job>/clip-<n>.<ext>

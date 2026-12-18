@@ -486,7 +486,7 @@ def test_storage_endpoint_reports_capacity_and_remaining(use_conn, me, monkeypat
                                 "users_bytes": 4 * 1024**3, "truncated": False},
     )
     body = TestClient(app).get("/api/v1/admin/storage").json()
-    assert body["capacity_bytes"] == 5 * 1024**3
+    assert body["capacity_bytes"] == 10 * 1024**3
     assert body["used_source"] == "measured" and body["level"] == "warn"
     assert body["remaining_bytes"] == 1024**3
     assert not [k for k in walk_keys(body) if k.lower() in FORBIDDEN]
