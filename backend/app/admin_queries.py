@@ -170,7 +170,8 @@ def videos_for_user(conn: psycopg.Connection, user_id: UUID) -> list[Row]:
     """Metadata only: no object key, no file name, no download link."""
     return conn.execute(
         """
-        SELECT id, status, size_bytes, duration_ms, width, height, created_at
+        SELECT id, status, COALESCE(size_bytes, 0) + COALESCE(base_size_bytes, 0) AS size_bytes,
+               duration_ms, width, height, created_at
         FROM videos WHERE user_id = %s ORDER BY created_at DESC, id DESC LIMIT 10
         """,
         (user_id,),
@@ -308,7 +309,7 @@ def overview(conn: psycopg.Connection, *, period_start: datetime) -> dict[str, A
     videos = conn.execute(
         """
         SELECT count(*) FILTER (WHERE status = 'ready') AS ready,
-               COALESCE(sum(size_bytes), 0)::bigint AS stored_bytes
+               COALESCE(sum(COALESCE(size_bytes, 0) + COALESCE(base_size_bytes, 0)), 0)::bigint AS stored_bytes
         FROM videos
         """
     ).fetchone()
@@ -364,7 +365,7 @@ def storage_tracked(conn: psycopg.Connection) -> Row:
     """What the database believes is stored (no storage API call)."""
     videos = conn.execute(
         """
-        SELECT count(*) AS videos_count, COALESCE(sum(size_bytes), 0)::bigint AS videos_bytes
+        SELECT count(*) AS videos_count, COALESCE(sum(COALESCE(size_bytes, 0) + COALESCE(base_size_bytes, 0)), 0)::bigint AS videos_bytes
         FROM videos WHERE status IN ('ready', 'deleting')
         """
     ).fetchone()

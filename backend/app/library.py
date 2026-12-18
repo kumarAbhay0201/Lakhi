@@ -53,7 +53,7 @@ def _list(user: AuthenticatedUser) -> VideoListResponse:
     )
 
 
-def _download(user: AuthenticatedUser, video_id: UUID) -> DownloadResponse:
+def _download(user: AuthenticatedUser, video_id: UUID, inline: bool) -> DownloadResponse:
     from .config import get_settings
 
     with connection() as conn:
@@ -61,7 +61,9 @@ def _download(user: AuthenticatedUser, video_id: UUID) -> DownloadResponse:
     if video is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Video not found.")
     # Authorised by the database row, never by a client-supplied key.
-    url = storage.presign_download(video["object_key"], filename=video["filename"])
+    url = storage.presign_download(
+        video["object_key"], filename=video["filename"], inline=inline
+    )
     return DownloadResponse(url=url, expires_in_seconds=get_settings().s3_download_url_ttl_seconds)
 
 
@@ -72,6 +74,7 @@ async def list_videos(user: AuthenticatedUser = Depends(get_current_user)) -> Vi
 
 @router.get("/{video_id}/download", response_model=DownloadResponse)
 async def download_video(
-    video_id: UUID, user: AuthenticatedUser = Depends(get_current_user)
+    video_id: UUID, inline: bool = False, user: AuthenticatedUser = Depends(get_current_user)
 ) -> DownloadResponse:
-    return await run_blocking(_download, user, video_id)
+    """`?inline=true` gives a link for in-page playback (the studio's preview frames)."""
+    return await run_blocking(_download, user, video_id, inline)

@@ -101,7 +101,7 @@ export type StorageInfo = {
   level: "ok" | "warn" | "critical" | "unknown";
   warn_ratio: number;
   critical_ratio: number;
-  measured: { total_bytes: number; objects: number; staging_bytes: number; users_bytes: number; truncated: boolean; measured_at: string } | null;
+  measured: { total_bytes: number; objects: number; staging_bytes: number; users_bytes: number; base_bytes: number; exports_bytes: number; truncated: boolean; measured_at: string } | null;
   tracked: { videos_count: number; videos_bytes: number; staged_bytes: number; pending_declared_bytes: number; total_bytes: number };
   problem: string | null;
   notes: string[];

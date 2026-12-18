@@ -37,7 +37,14 @@ export const getJob = (id: string) => apiFetch<JobStatus>(`/jobs/${id}`);
 export const cancelJob = (id: string) => apiFetch<JobStatus>(`/jobs/${id}/cancel`, { method: "POST" });
 export const recentJobs = () => apiFetch<{ jobs: RecentJob[] }>("/jobs?limit=5");
 export const listVideos = () => apiFetch<{ videos: VideoItem[] }>("/videos");
-export const downloadLink = (id: string) => apiFetch<{ url: string }>(`/videos/${id}/download`);
+export const downloadLink = (id: string, inline = false) =>
+  apiFetch<{ url: string }>(`/videos/${id}/download${inline ? "?inline=true" : ""}`);
+
+/** "raj_shamani-final.mp4" becomes "raj shamani final": the project name shown on a tile. */
+export function projectName(filename: string): string {
+  const stem = filename.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+  return stem || "Untitled video";
+}
 
 /** Turn an API error into a sentence a person can act on. */
 export function friendlyError(error: unknown): string {

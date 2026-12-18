@@ -13,6 +13,7 @@ __pycache__/
 .coverage
 htmlcov/
 .venv/
+.venv-worker/
 venv/
 
 # Node
@@ -36,3 +37,9 @@ frontend/app/Dark Theme Creator Branding Board.png
 .vercel/
 .vercel
 .env*
+
+# Local sample videos (never commit)
+/sample/
+
+# Local review-room demo media (from private sample videos)
+frontend/public/demo/

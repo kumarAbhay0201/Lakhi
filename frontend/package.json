@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@neon/auth": "^0.8.2",
+    "jassub": "^2.5.38",
     "next": "^15.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

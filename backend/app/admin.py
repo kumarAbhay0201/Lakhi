@@ -311,8 +311,8 @@ def _storage(force: bool) -> dict[str, Any]:
     if problem == "unavailable":
         notes.append("Storage could not be reached; showing the last measurement.")
     notes.append(
-        "Deleted objects are soft-deleted by Neon and may still count toward billing. "
-        "Check the Neon console for the billed figure."
+        "Files in staging expire about 1 to 2 days after upload. "
+        "R2 stops counting an object once it is deleted; the billed figure is in the Cloudflare dashboard."
     )
     return {
         "capacity_bytes": capacity,

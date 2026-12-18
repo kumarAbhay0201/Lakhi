@@ -51,7 +51,6 @@ export default function AccountChip({ user }: { user: SessionUser }) {
   }, [open]);
 
   const quota = me?.quota.auto_caption;
-  const firstName = user.name.split(" ")[0];
 
   async function handleSignOut() {
     clearApiToken();
@@ -63,7 +62,7 @@ export default function AccountChip({ user }: { user: SessionUser }) {
     <div className="account" ref={box}>
       <button className="account-button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Avatar user={user} />
-        <span className="account-name">{firstName}</span>
+        <span className="account-name">{user.name}</span>
       </button>
       {open ? (
         <div className="account-menu" role="menu">

@@ -50,7 +50,7 @@ class FakeStorage:
             lambda key, content_type, size_bytes: f"https://s3.test/{key}?ct={content_type}&n={size_bytes}",
         )
         monkeypatch.setattr(
-            storage, "presign_download", lambda key, filename: f"https://s3.test/{key}?dl={filename}"
+            storage, "presign_download", lambda key, filename, inline=False: f"https://s3.test/{key}?dl={filename}&inline={inline}"
         )
         monkeypatch.setattr(
             storage,
