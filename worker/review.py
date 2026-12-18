@@ -70,22 +70,58 @@ ENCODE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "y
           "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"]
 
 
-def prepare(source: Path, out_dir: Path, model_name: str) -> None:
-    from faster_whisper import WhisperModel
-
-    out_dir.mkdir(parents=True, exist_ok=True)
-    model = WhisperModel(model_name, device="cpu", compute_type="int8")
-    segments, info = model.transcribe(str(source), language="en", word_timestamps=True, vad_filter=True)
-    words = [w for segment in segments for w in (segment.words or [])]
-    if not words:
-        raise SystemExit("No speech found in the video.")
+def transcribe(source: Path, model_name: str, language: str, tick=lambda: None):
+    """Timed caption lines and the duration (seconds). `tick` is called as speech is found."""
+    model = _model(model_name)
+    segments, info = model.transcribe(str(source), language=language, word_timestamps=True, vad_filter=True)
+    words = []
+    for segment in segments:
+        words.extend(segment.words or [])
+        tick()
     lines = [
         {"id": i + 1, "words": [{"text": w.word.strip(), "start": round(float(w.start), 2),
                                  "end": round(float(w.end), 2)} for w in line]}
         for i, line in enumerate(chunk_words(words))
     ]
-    ffmpeg("-i", str(source.resolve()), "-vf", NORMALISE, *ENCODE, str((out_dir / "base.mp4").resolve()))
-    data = {"name": source.stem, "duration": round(float(info.duration), 2), "look": DEFAULT_LOOK, "lines": lines}
+    return lines, round(float(info.duration), 2)
+
+
+_models: dict = {}
+
+
+def _model(name: str):
+    from faster_whisper import WhisperModel
+
+    if name not in _models:
+        _models[name] = WhisperModel(name, device="cpu", compute_type="int8")
+    return _models[name]
+
+
+def join_clips(sources: list[Path], target: Path) -> None:
+    """One 1080x1920, 30 fps MP4 from one or more clips, in order."""
+    if len(sources) == 1:
+        ffmpeg("-i", str(sources[0].resolve()), "-vf", NORMALISE, *ENCODE, "-ar", "44100", "-ac", "2",
+               str(target.resolve()))
+        return
+    with tempfile.TemporaryDirectory() as work:
+        parts = []
+        for i, source in enumerate(sources):
+            part = Path(work) / f"part-{i}.mp4"
+            ffmpeg("-i", str(source.resolve()), "-vf", NORMALISE, *ENCODE, "-ar", "44100", "-ac", "2", str(part))
+            parts.append(part)
+        listing = Path(work) / "parts.txt"
+        listing.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts), encoding="utf-8")
+        ffmpeg("-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", "-movflags", "+faststart",
+               str(target.resolve()))
+
+
+def prepare(source: Path, out_dir: Path, model_name: str) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    lines, duration = transcribe(source, model_name, "en")
+    if not lines:
+        raise SystemExit("No speech found in the video.")
+    join_clips([source], out_dir / "base.mp4")
+    data = {"name": source.stem, "duration": duration, "look": DEFAULT_LOOK, "lines": lines}
     (out_dir / "captions.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
 
 
