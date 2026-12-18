@@ -108,5 +108,12 @@ Bucket **`sublimer-prod`** created at the user's request: private, `weur` hint, 
 CORS allows only `https://sublimer.app` and `https://www.sublimer.app` (`PUT`, `GET`, `HEAD`, `Content-Type`, exposes `ETag`);
 no localhost, no preview addresses. Lifecycle: `staging/` objects deleted after 1 day. It is empty.
 
-**Not done yet:** a bucket-scoped token for `sublimer-prod` and the Vercel **Production** `S3_*` variables (endpoint, region `auto`,
-bucket `sublimer-prod`, key id, secret), then a production redeploy. Until then uploads on `sublimer.app` answer 503.
+**Credentials (same day, at the user's request):** Cloudflare token `sublimer-prod-r2-object-readwrite` (id `8d22baa9...`), Object Read and
+Write on `sublimer-prod` only. Vercel **Production** now has `S3_ENDPOINT_URL`, `S3_REGION=auto`, `S3_BUCKET=sublimer-prod`,
+`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (all sensitive). The secret was visible in the Claude session that created it; rotate by
+deleting the token in Cloudflare and recreating it.
+
+Verified against the real bucket (test objects deleted, bucket empty): upload, HEAD, presigned download, oversize upload 403,
+CORS allowed for `www.sublimer.app`, blocked for `localhost`, and the prod token is **denied on the dev bucket**.
+
+**Not done:** a production redeploy. The variables apply to the next production deployment (the merge of `dev` into `main` will do it).
