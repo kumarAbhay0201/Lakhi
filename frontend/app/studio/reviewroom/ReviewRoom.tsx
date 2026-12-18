@@ -40,7 +40,8 @@ export default function ReviewRoom({
   project: Project;
   videoUrl: string;
   onSave: (snapshot: Snapshot) => void;
-  onExport: () => string;
+  /** Runs the export. `report` shows progress in the header; the returned text is the final message. */
+  onExport: (report: (text: string) => void) => Promise<string> | string;
   saveState?: string;
 }) {
   const [history, setHistory] = useState<Snapshot[]>([{ lines: project.lines, look: project.look }]);
@@ -54,6 +55,19 @@ export default function ReviewRoom({
   const lastTyped = useRef(0);
   const [zoom, setZoom] = useState(140); // timeline pixels per second
   const [notice, setNotice] = useState("");
+  const [exporting, setExporting] = useState(false);
+
+  async function runExport() {
+    setExporting(true);
+    video.current?.pause();
+    try {
+      setNotice(await onExport(setNotice));
+    } catch {
+      setNotice("Export failed. Please try again.");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const video = useRef<HTMLVideoElement>(null);
   const picture = useRef<HTMLCanvasElement>(null);
@@ -237,7 +251,7 @@ export default function ReviewRoom({
           <span className="rr-saved st-mono">{notice || saveState || "Saved"}</span>
           <button className="rr-btn rr-icon" onClick={undo} disabled={at === 0} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
           <button className="rr-btn rr-icon" onClick={redo} disabled={at === history.length - 1} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon name="redo" /></button>
-          <button className="rr-btn rr-primary" onClick={() => setNotice(onExport())}>Export</button>
+          <button className="rr-btn rr-primary" disabled={exporting} onClick={() => void runExport()}>{exporting ? "Exporting…" : "Export"}</button>
         </div>
       </header>
 

@@ -9,7 +9,8 @@ site (dev with dev, production with production). For each job it:
   2. joins them into one 1080x1920 video and writes the speech to timed words,
   3. stores the clean video, creates the video and its captions in the database, marks the job done,
   4. deletes the uploaded clips.
-The review room then opens that video. Burning captions in is a separate step (Export).
+The review room then opens that video. Export is a second kind of job ("render"): it burns the saved
+captions into the clean video and stores the finished file, which Download then serves.
 """
 
 import argparse
@@ -161,6 +162,44 @@ def process(job) -> None:
         log.warning("could not delete the uploaded clips; the expiry rule will")
 
 
+def render_export(job) -> None:
+    """Burn the saved captions into the clean video and attach the finished file to the video."""
+    job_id, user_id = job["id"], job["user_id"]
+    with connection() as conn:
+        source = repository.get_render_source(conn, job)
+    if source is None or not source["base_object_key"]:
+        raise Failed("video_missing")
+
+    client, bucket = storage.get_client(), storage.get_bucket()
+    with tempfile.TemporaryDirectory() as work_name, Beat(job_id) as beat:
+        work = Path(work_name)
+        beat.at("validating")
+        base = work / "base.mp4"
+        client.download_file(source["bucket_name"], source["base_object_key"], str(base))
+
+        beat.at("encoding")
+        finished = work / "captioned.mp4"
+        try:
+            review.render_video(base, source["words"], source["style"], finished)
+        except Exception as exc:
+            raise Failed("render_failed") from exc
+
+        beat.at("finalising")
+        key = storage.output_key(user_id, source["id"])
+        client.upload_file(str(finished), bucket, key, ExtraArgs={"ContentType": "video/mp4"})
+        beat.check()
+        try:
+            with connection() as conn:
+                repository.finalize_render(
+                    conn, job_id=job_id, user_id=user_id, video_id=source["id"], object_key=key,
+                    size_bytes=finished.stat().st_size, revision=source["revision"],
+                )
+        except LookupError as exc:  # deleted while rendering: do not leave the file behind
+            storage.delete_object(key)
+            raise Failed("video_missing") from exc
+    log.info("export %s done for video %s (revision %s)", job_id, source["id"], source["revision"])
+
+
 def review_title(filename: str) -> str:
     stem = Path(filename).stem.replace("_", " ").replace("-", " ").strip()
     return (stem or "Untitled video")[:120]
@@ -173,7 +212,10 @@ def handle_next() -> bool:
         return False
     log.info("job %s claimed", job["id"])
     try:
-        process(job)
+        if job["feature_code"] == repository.RENDER:
+            render_export(job)
+        else:
+            process(job)
     except Stopped:
         log.info("job %s was cancelled", job["id"])
     except Failed as exc:

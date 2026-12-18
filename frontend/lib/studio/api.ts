@@ -48,9 +48,11 @@ export type CaptionsData = {
   look: Look;
   lines: Line[];
   revision: number;
+  exported_revision: number | null;
   video_url: string;
 };
 export const getCaptions = (id: string) => apiFetch<CaptionsData>(`/videos/${id}/captions`);
+export const createExport = (id: string) => apiFetch<JobStatus>(`/videos/${id}/export`, { method: "POST" });
 export const saveCaptions = (id: string, body: { lines: Line[]; look: Look; revision: number }) =>
   apiFetch<{ revision: number }>(`/videos/${id}/captions`, { method: "PUT", body });
 

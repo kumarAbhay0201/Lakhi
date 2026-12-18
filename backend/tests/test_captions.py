@@ -1,6 +1,6 @@
 """Review-room captions. Validation and auth need no database; the rest need TEST_DATABASE_URL."""
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -117,3 +117,60 @@ def test_the_oldest_video_is_demoted_with_its_clean_file(use_conn):
     assert row["status"] == "deleting"
     pending = repository.list_deleting_videos(use_conn, limit=10)
     assert any(p["id"] == first and p["base_object_key"] for p in pending)
+
+
+# ---------------------------------------------------------------------------- export
+
+
+def test_export_requires_authentication():
+    assert TestClient(app).post(f"/api/v1/videos/{uuid4()}/export").status_code == 401
+
+
+def activate(conn, user_id=USER.id):
+    conn.execute("UPDATE app_users SET access_status = 'active' WHERE id = %s", (user_id,))
+
+
+def test_export_queues_one_render_job_and_repeating_returns_it(client, use_conn, fake_storage):
+    video_id = make_video(use_conn)
+    activate(use_conn)
+    first = client.post(f"/api/v1/videos/{video_id}/export")
+    assert first.status_code == 202, first.text
+    job = first.json()
+    assert job["feature_code"] == "render" and job["status"] == "queued" and job["video_id"] == str(video_id)
+    again = client.post(f"/api/v1/videos/{video_id}/export")
+    assert again.json()["job_id"] == job["job_id"]
+
+
+def test_export_of_another_users_video_is_not_found(client, use_conn, fake_storage):
+    video_id = make_video(use_conn, user_id=OTHER.id)
+    activate(use_conn)
+    assert client.post(f"/api/v1/videos/{video_id}/export").status_code == 404
+
+
+def test_waiting_list_users_cannot_export(client, use_conn, fake_storage):
+    video_id = make_video(use_conn)
+    use_conn.execute("UPDATE app_users SET access_status = 'waitlist' WHERE id = %s", (USER.id,))
+    assert client.post(f"/api/v1/videos/{video_id}/export").status_code == 403
+
+
+def test_finishing_an_export_attaches_the_file_and_allows_download(client, use_conn, fake_storage):
+    video_id = make_video(use_conn)
+    activate(use_conn)
+    job_id = client.post(f"/api/v1/videos/{video_id}/export").json()["job_id"]
+    use_conn.execute("UPDATE edit_jobs SET status='processing', worker_id='w' WHERE id=%s", (job_id,))
+    repository.finalize_render(
+        use_conn, job_id=UUID(job_id), user_id=USER.id, video_id=video_id,
+        object_key=f"users/{USER.id}/videos/{video_id}.mp4", size_bytes=5000, revision=1,
+    )
+    status_now = client.get(f"/api/v1/jobs/{job_id}").json()
+    assert status_now["status"] == "succeeded" and status_now["video_id"] == str(video_id)
+    link = client.get(f"/api/v1/videos/{video_id}/download")
+    assert link.status_code == 200 and "my-clip-captioned.mp4" in link.json()["url"]
+    assert client.get(f"/api/v1/videos/{video_id}/captions").json()["exported_revision"] == 1
+
+
+def test_exports_do_not_use_up_the_new_video_allowance(use_conn):
+    video_id = make_video(use_conn)
+    activate(use_conn)
+    repository.insert_render_job(use_conn, user_id=USER.id, video_id=video_id, revision=1)
+    assert repository.count_recent_jobs(use_conn, USER.id, seconds=3600) == 1  # only the caption job

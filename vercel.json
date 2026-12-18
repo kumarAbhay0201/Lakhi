@@ -48,6 +48,12 @@
       }
     },
     {
+      "source": "/api/v1/videos/([^/]+)/export",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
       "source": "/api/v1/videos/([^/]+)/captions",
       "destination": {
         "service": "backend"

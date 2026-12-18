@@ -125,13 +125,18 @@ def prepare(source: Path, out_dir: Path, model_name: str) -> None:
     (out_dir / "captions.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
 
 
+def render_video(base: Path, lines, look, target: Path) -> None:
+    """Burn the captions into the clean video."""
+    with tempfile.TemporaryDirectory() as work:
+        (Path(work) / "captions.ass").write_text(build_ass(lines, look), encoding="utf-8")
+        shutil.copytree(FONTS, Path(work) / "fonts")
+        ffmpeg("-i", str(base.resolve()), "-vf", "subtitles=captions.ass:fontsdir=fonts",
+               *ENCODE, str(target.resolve()), cwd=work)
+
+
 def render(project: Path, target: Path) -> None:
     data = json.loads((project / "captions.json").read_text(encoding="utf-8"))
-    with tempfile.TemporaryDirectory() as work:
-        (Path(work) / "captions.ass").write_text(build_ass(data["lines"], data["look"]), encoding="utf-8")
-        shutil.copytree(FONTS, Path(work) / "fonts")
-        ffmpeg("-i", str((project / "base.mp4").resolve()), "-vf", "subtitles=captions.ass:fontsdir=fonts",
-               *ENCODE, str(target.resolve()), cwd=work)
+    render_video(project / "base.mp4", data["lines"], data["look"], target)
 
 
 if __name__ == "__main__":

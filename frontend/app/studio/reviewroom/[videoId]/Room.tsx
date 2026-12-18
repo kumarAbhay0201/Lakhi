@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSessionUser } from "../../../components/AccountChip";
 import { ApiError } from "../../../../lib/api";
-import { friendlyError, getCaptions, saveCaptions, type CaptionsData } from "../../../../lib/studio/api";
+import {
+  createExport, downloadLink, friendlyError, getCaptions, getJob, saveCaptions, type CaptionsData,
+} from "../../../../lib/studio/api";
+import { ERROR_TEXT, STAGE_TEXT } from "../../../../lib/studio/rules";
 import ReviewRoom, { type Snapshot } from "../ReviewRoom";
 
 const SAVE_DELAY_MS = 700;
@@ -70,6 +73,53 @@ export default function Room({ videoId }: { videoId: string }) {
     timer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
   }, [flush]);
 
+  // Everything the person typed must be on the server before the export reads it.
+  const saveNow = useCallback(async () => {
+    window.clearTimeout(timer.current);
+    for (let i = 0; i < 3; i++) {
+      while (busy.current) await new Promise((r) => setTimeout(r, 150));
+      if (conflict.current) throw new Error("conflict");
+      const snap = wanted.current;
+      if (!snap || (snap.lines === sent.current?.lines && snap.look === sent.current?.look)) return;
+      await flush();
+    }
+    const snap = wanted.current;
+    if (snap && (snap.lines !== sent.current?.lines || snap.look !== sent.current?.look)) throw new Error("unsaved");
+  }, [flush]);
+
+  const exportVideo = useCallback(async (report: (text: string) => void): Promise<string> => {
+    report("Saving your edits…");
+    try {
+      await saveNow();
+    } catch {
+      return "Could not save your edits, so nothing was exported.";
+    }
+    let job;
+    try {
+      job = await createExport(videoId);
+    } catch (e) {
+      return friendlyError(e);
+    }
+    for (let waited = 0; waited < 15 * 60_000; waited += 2000) {
+      if (job.status === "succeeded") {
+        try {
+          const { url } = await downloadLink(videoId);
+          window.location.assign(url);
+          return "Exported. Your download is starting.";
+        } catch (e) {
+          return friendlyError(e);
+        }
+      }
+      if (job.status === "failed" || job.status === "cancelled") {
+        return ERROR_TEXT[job.error_code ?? ""] ?? "We couldn't export this video. Please try again.";
+      }
+      report(job.status === "queued" ? "Waiting for a free renderer…" : `${STAGE_TEXT[job.stage ?? ""] ?? "Rendering"}…`);
+      await new Promise((r) => setTimeout(r, 2000));
+      try { job = await getJob(job.job_id); } catch { /* a network blip should not end the wait */ }
+    }
+    return "This is taking longer than expected. Check the studio in a few minutes.";
+  }, [saveNow, videoId]);
+
   // Do not lose the last edit when the tab is hidden or the page is left.
   useEffect(() => {
     const out = () => { if (document.hidden) { window.clearTimeout(timer.current); void flush(); } };
@@ -95,7 +145,7 @@ export default function Room({ videoId }: { videoId: string }) {
       videoUrl={data.video_url}
       onSave={onSave}
       saveState={saveState}
-      onExport={() => "Export is not connected yet"}
+      onExport={exportVideo}
     />
   );
 }

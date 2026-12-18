@@ -260,6 +260,8 @@ def _get_job(user: AuthenticatedUser, job_id: UUID) -> JobStatusResponse:
         job = repository.get_job(conn, job_id, user.id)
         if job is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found.")
+        if job["feature_code"] == repository.RENDER:
+            return _status_response(job, job["options"].get("video_id"))
         video = repository.get_video_for_job(conn, job_id, user.id) if job["status"] == "succeeded" else None
         return _status_response(job, video["id"] if video else None)
 

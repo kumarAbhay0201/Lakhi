@@ -1,5 +1,6 @@
 """A user's finished videos (newest five) and short-lived download links."""
 
+import re
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -55,6 +56,12 @@ def _list(user: AuthenticatedUser) -> VideoListResponse:
     )
 
 
+def _export_name(video: repository.Row) -> str:
+    """"My clip" becomes "My-clip-captioned.mp4": safe inside a header and clear in a downloads folder."""
+    stem = re.sub(r"[^A-Za-z0-9]+", "-", video["title"] or video["filename"].rsplit(".", 1)[0]).strip("-")
+    return f"{stem[:80] or 'video'}-captioned.mp4"
+
+
 def _download(user: AuthenticatedUser, video_id: UUID, inline: bool) -> DownloadResponse:
     from .config import get_settings
 
@@ -67,7 +74,8 @@ def _download(user: AuthenticatedUser, video_id: UUID, inline: bool) -> Download
     key = video["object_key"] or (video["base_object_key"] if inline else None)
     if key is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Export this video first.")
-    url = storage.presign_download(key, filename=video["filename"], inline=inline)
+    name = video["filename"] if inline else _export_name(video)
+    url = storage.presign_download(key, filename=name, inline=inline)
     return DownloadResponse(url=url, expires_in_seconds=get_settings().s3_download_url_ttl_seconds)
 
 
