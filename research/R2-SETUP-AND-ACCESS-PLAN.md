@@ -75,12 +75,29 @@ Done through the Cloudflare MCP (account `8b27ea35...`, R2 enabled, no buckets e
 - Repo: `.env.example` and the `storage.py` docstring now describe R2. Presigned PUT URLs from boto3 1.44 carry no checksum
   parameters, so no code change is needed for R2.
 
-Waiting on you (needs a secret, so you create it):
+Credentials, done later the same day at the user's request:
 
-1. Cloudflare dashboard, R2, **Manage API tokens**, create an **Object Read & Write** token scoped to the bucket `sublimer-dev` only.
-2. Put the two values into Vercel Preview (branch `dev`) without printing them, by typing `! vercel env update S3_ACCESS_KEY_ID preview dev --sensitive`
-   and pasting at the prompt, then the same for `S3_SECRET_ACCESS_KEY`. Also add them to `worker/.env`.
-3. Then Claude sets the three non-secret values (`S3_ENDPOINT_URL`, `S3_REGION=auto`, `S3_BUCKET=sublimer-dev`), redeploys the `dev` preview and runs the checks in section 4, step 4.
+- Cloudflare API token `sublimer-dev-r2-object-readwrite` (id `2d056b74...`): **Object Read and Write on bucket `sublimer-dev` only**.
+  Its S3 key id is the token id and the secret is the SHA-256 of the token value. The values were visible in the Claude session
+  that created them; rotate by deleting the token in the Cloudflare dashboard and creating a new one.
+- Vercel **Preview (branch `dev`)** now has `S3_ENDPOINT_URL`, `S3_REGION=auto`, `S3_BUCKET=sublimer-dev`, `S3_ACCESS_KEY_ID`,
+  `S3_SECRET_ACCESS_KEY` (all sensitive), and the `dev` preview was redeployed. **`worker/.env` still needs the same values** (not created; it is gitignored).
 
-Not done on purpose: no production bucket, no production env change, nothing deleted. The `dev` database still has 2 videos and 2 job-input
-rows that point at objects in the old Neon `sublimer-dev` bucket; they stay until you decide (see the chat).
+Verified against the real bucket with the backend's own `storage.py` (test objects deleted, bucket empty afterwards):
+
+| Check | Result |
+| --- | --- |
+| Presigned PUT with the signed size and type | 200 |
+| HEAD returns the right size and content type | yes |
+| Presigned GET returns the same bytes | yes |
+| PUT of a different size than signed (4096 vs 2048) | **403, nothing stored** |
+| PUT with a different Content-Type than signed | **403** |
+| CORS preflight from `sublimer.app` | 204, origin allowed, `PUT, GET, HEAD` |
+| CORS preflight from another origin | 403, no allow-origin |
+| Public `r2.dev` address | 401 (off) |
+| `delete_prefix` cleans a job's `staging/` files | yes |
+
+So R2 enforces the signed size and type; the open question in section 4 step 4 is answered. The post-upload `HEAD` check in `_start_job` stays as a backstop.
+
+Not done on purpose: no production bucket, no Production env change, nothing deleted. The `dev` database still has 2 videos and 2 job-input
+rows that point at objects in the old Neon `sublimer-dev` bucket; they stay until the user decides.
