@@ -464,6 +464,7 @@ def test_bucket_usage_sums_sizes_by_prefix(monkeypatch):
             yield {"Contents": [
                 {"Key": "staging/u/j/clip-1.mp4", "Size": 100},
                 {"Key": "users/u/videos/v.mp4", "Size": 40},
+                {"Key": "users/u/base/v.mp4", "Size": 30},
                 {"Key": "other/x", "Size": 5},
             ]}
 
@@ -474,7 +475,8 @@ def test_bucket_usage_sums_sizes_by_prefix(monkeypatch):
     monkeypatch.setattr(storage, "get_client", lambda: Client())
     monkeypatch.setattr(storage, "get_bucket", lambda: "b")
     assert storage.bucket_usage(max_objects=10) == {
-        "total_bytes": 145, "objects": 3, "staging_bytes": 100, "users_bytes": 40, "truncated": False,
+        "total_bytes": 175, "objects": 4, "staging_bytes": 100, "users_bytes": 70,
+        "base_bytes": 30, "exports_bytes": 40, "truncated": False,
     }
     assert storage.bucket_usage(max_objects=2)["truncated"] is True
 

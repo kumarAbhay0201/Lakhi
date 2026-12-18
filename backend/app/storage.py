@@ -45,6 +45,11 @@ def output_key(user_id: UUID, video_id: UUID) -> str:
     return f"users/{user_id}/videos/{video_id}.mp4"
 
 
+def base_key(user_id: UUID, video_id: UUID) -> str:
+    """The clean video (no captions burned in) that the review room plays and Export renders from."""
+    return f"users/{user_id}/base/{video_id}.mp4"
+
+
 @lru_cache
 def _client(endpoint: str, region: str, key_id: str, secret: str) -> Any:
     return boto3.client(
@@ -163,13 +168,17 @@ def list_objects(prefix: str, *, limit: int = 1000) -> list[dict[str, Any]]:
 
 
 def bucket_usage(*, max_objects: int) -> dict[str, Any]:
-    """Total bytes and object count in the bucket, split into staging and saved videos.
+    """Total bytes and object count in the bucket, split into staging and saved videos
+    (saved videos are further split into clean videos and finished exports).
 
     Reads at most `max_objects` listing entries (1000 per request); `truncated` is
     true if the bucket had more, in which case the numbers are a lower bound.
     """
     client, bucket = get_client(), get_bucket()
-    totals = {"total_bytes": 0, "objects": 0, "staging_bytes": 0, "users_bytes": 0}
+    totals = {
+        "total_bytes": 0, "objects": 0, "staging_bytes": 0, "users_bytes": 0,
+        "base_bytes": 0, "exports_bytes": 0,
+    }
     truncated = False
     try:
         for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):
@@ -184,6 +193,10 @@ def bucket_usage(*, max_objects: int) -> dict[str, Any]:
                     totals["staging_bytes"] += size
                 elif obj["Key"].startswith("users/"):
                     totals["users_bytes"] += size
+                    if "/base/" in obj["Key"]:
+                        totals["base_bytes"] += size
+                    elif "/videos/" in obj["Key"]:
+                        totals["exports_bytes"] += size
             if truncated:
                 break
     except ClientError as exc:

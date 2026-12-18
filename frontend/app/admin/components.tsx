@@ -180,7 +180,8 @@ export function StorageCard({ info, compact }: { info: StorageInfo; compact?: bo
           <dl className="admin-storage-detail">
             {info.measured ? (
               <>
-                <div><dt>Saved videos</dt><dd>{formatBytes(info.measured.users_bytes)}</dd></div>
+                <div><dt>Clean videos</dt><dd>{formatBytes(info.measured.base_bytes)}</dd></div>
+                <div><dt>Finished exports</dt><dd>{formatBytes(info.measured.exports_bytes)}</dd></div>
                 <div><dt>Staged uploads</dt><dd>{formatBytes(info.measured.staging_bytes)}</dd></div>
                 <div><dt>Objects</dt><dd>{info.measured.objects.toLocaleString()}</dd></div>
                 <div><dt>Measured</dt><dd>{formatDate(info.measured.measured_at)}</dd></div>
