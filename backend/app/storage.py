@@ -101,7 +101,9 @@ def presign_upload(key: str, *, content_type: str, size_bytes: int) -> str:
     )
 
 
-def presign_download(key: str, *, filename: str, inline: bool = False) -> str:
+def presign_download(
+    key: str, *, filename: str, inline: bool = False, expires_in: int | None = None
+) -> str:
     """A short-lived GET link. `inline` lets a <video> element play it instead of saving it."""
     disposition = "inline" if inline else "attachment"
     return get_client().generate_presigned_url(
@@ -111,7 +113,7 @@ def presign_download(key: str, *, filename: str, inline: bool = False) -> str:
             "Key": key,
             "ResponseContentDisposition": f'{disposition}; filename="{filename}"',
         },
-        ExpiresIn=get_settings().s3_download_url_ttl_seconds,
+        ExpiresIn=expires_in or get_settings().s3_download_url_ttl_seconds,
     )
 
 

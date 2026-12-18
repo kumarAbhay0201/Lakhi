@@ -420,9 +420,106 @@ def finalize_job(
     ).fetchall()
 
 
+def finalize_prepare(
+    conn: psycopg.Connection,
+    *,
+    job_id: UUID,
+    user_id: UUID,
+    video_id: UUID,
+    bucket_name: str,
+    base_object_key: str,
+    base_size_bytes: int,
+    filename: str,
+    title: str,
+    duration_ms: int,
+    lines: list[dict[str, Any]],
+    look: dict[str, str],
+    keep: int = 5,
+) -> list[Row]:
+    """Like `finalize_job`, for the review room: the video is the clean file plus its captions.
+
+    There is no finished file yet (that comes from Export), so the output columns stay empty.
+    """
+    lock_user(conn, user_id)
+    done = conn.execute(
+        """
+        UPDATE edit_jobs SET status = 'succeeded', stage = NULL, finished_at = now()
+        WHERE id = %s AND user_id = %s AND status = 'processing'
+        """,
+        (job_id, user_id),
+    )
+    if done.rowcount != 1:
+        raise LookupError("job is not processing")
+    conn.execute(
+        """
+        INSERT INTO videos (id, user_id, edit_job_id, bucket_name, base_object_key, base_size_bytes,
+                            filename, title, duration_ms, width, height)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 1080, 1920)
+        """,
+        (video_id, user_id, job_id, bucket_name, base_object_key, base_size_bytes, filename, title,
+         duration_ms),
+    )
+    conn.execute(
+        "INSERT INTO video_captions (video_id, user_id, words, style) VALUES (%s, %s, %s, %s)",
+        (video_id, user_id, Jsonb(lines), Jsonb(look)),
+    )
+    return conn.execute(
+        """
+        UPDATE videos SET status = 'deleting'
+        WHERE id IN (
+            SELECT id FROM videos WHERE user_id = %s AND status = 'ready'
+            ORDER BY created_at DESC, id DESC
+            OFFSET %s
+        )
+        RETURNING id, bucket_name, object_key, base_object_key
+        """,
+        (user_id, keep),
+    ).fetchall()
+
+
+def get_captions(conn: psycopg.Connection, video_id: UUID, user_id: UUID) -> Row | None:
+    """The captions with their video. Ownership is part of the query."""
+    return conn.execute(
+        """
+        SELECT v.id, v.filename, v.title, v.duration_ms, v.base_object_key,
+               c.words, c.style, c.revision, c.exported_revision
+        FROM videos v JOIN video_captions c ON c.video_id = v.id
+        WHERE v.id = %s AND v.user_id = %s AND v.status = 'ready'
+        """,
+        (video_id, user_id),
+    ).fetchone()
+
+
+def save_captions(
+    conn: psycopg.Connection,
+    *,
+    video_id: UUID,
+    user_id: UUID,
+    lines: list[dict[str, Any]],
+    look: dict[str, str],
+    revision: int,
+) -> int | None:
+    """Save when `revision` is the stored one, so two tabs cannot overwrite each other.
+
+    Returns the new revision, or None when nothing matched (stale revision or not yours).
+    """
+    row = conn.execute(
+        """
+        UPDATE video_captions c
+        SET words = %s, style = %s, revision = c.revision + 1, updated_at = now()
+        FROM videos v
+        WHERE c.video_id = %s AND c.user_id = %s AND c.revision = %s
+          AND v.id = c.video_id AND v.status = 'ready'
+        RETURNING c.revision
+        """,
+        (Jsonb(lines), Jsonb(look), video_id, user_id, revision),
+    ).fetchone()
+    return row["revision"] if row else None
+
+
 def list_deleting_videos(conn: psycopg.Connection, *, limit: int) -> list[Row]:
     return conn.execute(
-        "SELECT id, bucket_name, object_key FROM videos WHERE status = 'deleting' "
+        "SELECT id, bucket_name, object_key, base_object_key FROM videos WHERE status = 'deleting' "
         "ORDER BY created_at LIMIT %s",
         (limit,),
     ).fetchall()
@@ -436,7 +533,7 @@ def delete_video_row(conn: psycopg.Connection, video_id: UUID) -> None:
 def list_ready_videos(conn: psycopg.Connection, user_id: UUID, *, limit: int = 5) -> list[Row]:
     return conn.execute(
         """
-        SELECT id, filename, size_bytes, duration_ms, width, height, created_at
+        SELECT id, filename, title, size_bytes, duration_ms, width, height, created_at
         FROM videos WHERE user_id = %s AND status = 'ready'
         ORDER BY created_at DESC, id DESC LIMIT %s
         """,

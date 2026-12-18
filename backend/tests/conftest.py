@@ -26,9 +26,9 @@ def use_conn(db_conn, monkeypatch):
     def fake_connection():
         yield db_conn
 
-    from app import admin, jobs, library, maintenance, me
+    from app import admin, captions, jobs, library, maintenance, me
 
-    for module in (admin, jobs, library, maintenance, me):
+    for module in (admin, captions, jobs, library, maintenance, me):
         monkeypatch.setattr(module, "connection", fake_connection)
     return db_conn
 
@@ -50,7 +50,7 @@ class FakeStorage:
             lambda key, content_type, size_bytes: f"https://s3.test/{key}?ct={content_type}&n={size_bytes}",
         )
         monkeypatch.setattr(
-            storage, "presign_download", lambda key, filename, inline=False: f"https://s3.test/{key}?dl={filename}&inline={inline}"
+            storage, "presign_download", lambda key, filename, inline=False, expires_in=None: f"https://s3.test/{key}?dl={filename}&inline={inline}"
         )
         monkeypatch.setattr(
             storage,
