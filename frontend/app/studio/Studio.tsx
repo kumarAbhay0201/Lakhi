@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ApiError } from "../../lib/api";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -21,6 +22,7 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
   const quota = me.quota.auto_caption;
   const [files, setFiles] = useState<Picked[]>([]);
   const [language, setLanguage] = useState("en");
+  const router = useRouter();
   const [phase, setPhase] = useState<Phase>("picking");
   const [step, setStep] = useState("");
   const [progress, setProgress] = useState<Record<number, number>>({});
@@ -265,7 +267,11 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
         const s = await getJob(jobId!);
         if (stop) return;
         setStatus(s);
-        if (s.status === "succeeded") { setPhase("done"); setVideoRefresh((k) => k + 1); onMeChange(); return; }
+        if (s.status === "succeeded") {
+          setPhase("done"); setVideoRefresh((k) => k + 1); onMeChange();
+          if (s.video_id) router.push(`/studio/reviewroom/${s.video_id}`);
+          return;
+        }
         if (s.status === "failed" || s.status === "cancelled") { setPhase("failed"); onMeChange(); return; }
       } catch { /* keep trying; a blip should not end the wait */ }
       timer = window.setTimeout(tick, Date.now() - begun < 120_000 ? 3000 : 6000);
@@ -378,12 +384,12 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
                   {new Date(v.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
                 </span>
                 <div className="st-info">
-                  <b title={v.filename}>{projectName(v.filename)}</b>
-                  <span className="st-mono">{v.duration_ms ? formatClock(v.duration_ms / 1000) : "--:--"} · {formatSize(v.size_bytes)}</span>
+                  <b title={v.filename}>{v.title || projectName(v.filename)}</b>
+                  <span className="st-mono">{v.duration_ms ? formatClock(v.duration_ms / 1000) : "--:--"}{v.size_bytes ? ` · ${formatSize(v.size_bytes)}` : ""}</span>
                 </div>
                 <div className="st-actions">
-                  <button type="button" disabled title="Editing is coming soon">Edit</button>
-                  <button type="button" className="st-primary" onClick={() => downloadVideo(v.id)}>Download</button>
+                  <Link className="st-edit" href={`/studio/reviewroom/${v.id}`}>Edit</Link>
+                  <button type="button" className="st-primary" disabled={v.size_bytes === null} title={v.size_bytes === null ? "Export it in the editor first" : undefined} onClick={() => downloadVideo(v.id)}>Download</button>
                 </div>
               </article>
             </li>

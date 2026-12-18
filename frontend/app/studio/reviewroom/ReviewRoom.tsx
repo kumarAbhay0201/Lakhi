@@ -9,7 +9,7 @@ import {
 } from "../../../lib/review/captions";
 
 export type Project = { name: string; duration: number; look: Look; lines: Line[] };
-type Snapshot = { lines: Line[]; look: Look };
+export type Snapshot = { lines: Line[]; look: Look };
 
 const FONTS = Object.values(STYLES).map((s) => `/fonts/captions/${s.file}`);
 
@@ -35,12 +35,13 @@ const frameAt = (seconds: number) => Math.ceil(seconds * FPS) / FPS + 0.001;
 const clock = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 export default function ReviewRoom({
-  project, videoUrl, onSave, onExport,
+  project, videoUrl, onSave, onExport, saveState,
 }: {
   project: Project;
   videoUrl: string;
   onSave: (snapshot: Snapshot) => void;
   onExport: () => string;
+  saveState?: string;
 }) {
   const [history, setHistory] = useState<Snapshot[]>([{ lines: project.lines, look: project.look }]);
   const [at, setAt] = useState(0);
@@ -233,7 +234,7 @@ export default function ReviewRoom({
           <span className="rr-name">{project.name}</span>
         </Link>
         <div className="rr-top-actions">
-          <span className="rr-saved st-mono">{notice || "Saved"}</span>
+          <span className="rr-saved st-mono">{notice || saveState || "Saved"}</span>
           <button className="rr-btn rr-icon" onClick={undo} disabled={at === 0} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
           <button className="rr-btn rr-icon" onClick={redo} disabled={at === history.length - 1} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon name="redo" /></button>
           <button className="rr-btn rr-primary" onClick={() => setNotice(onExport())}>Export</button>

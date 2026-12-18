@@ -344,6 +344,8 @@ i.admin-chart-other { background: rgba(245,245,247,.28); }
 .st-video:hover .st-actions, .st-video:focus-within .st-actions { opacity: 1; }
 .st-actions button { border: 1px solid rgba(245,245,247,.25); border-radius: 7px; background: transparent; padding: 10px; color: var(--white); font-size: 13px; }
 .st-actions button:disabled { opacity: .4; cursor: not-allowed; }
+.st-actions a.st-edit { border: 1px solid rgba(245,245,247,.25); border-radius: 7px; padding: 10px; color: var(--white); font-size: 13px; text-align: center; }
+.st-actions a.st-edit:hover { border-color: var(--coral); }
 .st-actions button.st-primary { border-color: var(--coral); background: var(--coral); font-weight: 600; }
 .st-actions button.st-primary:hover { background: var(--coral-bright); }
 @media (hover: none) { .st-actions { position: static; margin-top: 8px; background: none; opacity: 1; padding: 0; } .st-video { justify-content: flex-start; gap: 6px; } .st-info { margin-top: auto; } }

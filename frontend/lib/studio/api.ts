@@ -1,4 +1,5 @@
 import { ApiError, apiFetch } from "../api";
+import type { Line, Look } from "../review/captions";
 
 export type UploadTarget = {
   kind: string;
@@ -23,7 +24,8 @@ export type RecentJob = Omit<JobStatus, "feature_code"> & { feature_code: string
 export type VideoItem = {
   id: string;
   filename: string;
-  size_bytes: number;
+  title: string | null;
+  size_bytes: number | null;
   duration_ms: number | null;
   width: number | null;
   height: number | null;
@@ -40,6 +42,18 @@ export const listVideos = () => apiFetch<{ videos: VideoItem[] }>("/videos");
 export const downloadLink = (id: string, inline = false) =>
   apiFetch<{ url: string }>(`/videos/${id}/download${inline ? "?inline=true" : ""}`);
 
+export type CaptionsData = {
+  name: string;
+  duration: number;
+  look: Look;
+  lines: Line[];
+  revision: number;
+  video_url: string;
+};
+export const getCaptions = (id: string) => apiFetch<CaptionsData>(`/videos/${id}/captions`);
+export const saveCaptions = (id: string, body: { lines: Line[]; look: Look; revision: number }) =>
+  apiFetch<{ revision: number }>(`/videos/${id}/captions`, { method: "PUT", body });
+
 /** "raj_shamani-final.mp4" becomes "raj shamani final": the project name shown on a tile. */
 export function projectName(filename: string): string {
   const stem = filename.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
@@ -52,6 +66,7 @@ export function friendlyError(error: unknown): string {
   switch (error.status) {
     case 401: return "Your session expired. Please sign in again.";
     case 403: return error.message.startsWith("Monthly") ? "You've used all your videos for this month." : error.message;
+    case 409: return error.message;
     case 410: return "That took too long. Please start again.";
     case 429: return error.message || "You already have a video in progress.";
     case 502:
