@@ -101,3 +101,12 @@ So R2 enforces the signed size and type; the open question in section 4 step 4 i
 
 Not done on purpose: no production bucket, no Production env change, nothing deleted. The `dev` database still has 2 videos and 2 job-input
 rows that point at objects in the old Neon `sublimer-dev` bucket; they stay until the user decides.
+
+## 9. Production bucket (2026-12-18)
+
+Bucket **`sublimer-prod`** created at the user's request: private, `weur` hint, public `r2.dev` address off.
+CORS allows only `https://sublimer.app` and `https://www.sublimer.app` (`PUT`, `GET`, `HEAD`, `Content-Type`, exposes `ETag`);
+no localhost, no preview addresses. Lifecycle: `staging/` objects deleted after 1 day. It is empty.
+
+**Not done yet:** a bucket-scoped token for `sublimer-prod` and the Vercel **Production** `S3_*` variables (endpoint, region `auto`,
+bucket `sublimer-prod`, key id, secret), then a production redeploy. Until then uploads on `sublimer.app` answer 503.
