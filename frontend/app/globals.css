@@ -524,3 +524,10 @@ i.admin-chart-other { background: rgba(245,245,247,.28); }
 .ex-again:hover { color: var(--white); }
 @keyframes ex-pop { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .ex-card { animation: none; } .fp-fill, .ex-fill { transition: none; } }
+
+.ex-card-frame { width: min(440px, 100%); max-height: calc(100dvh - 32px); gap: 12px; padding: 22px 24px 20px; overflow: hidden; }
+.ex-card-frame h2 { margin: 0; font-size: 20px; }
+.ex-card-frame .fp { gap: 12px; }
+.ex-card-frame .fp-frame { height: min(46dvh, 400px); }
+.ex-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+@media (max-height: 560px) { .ex-card-frame .fp-frame { height: 38dvh; } .ex-card-frame .fp-hint { display: none; } }

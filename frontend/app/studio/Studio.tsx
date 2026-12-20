@@ -411,15 +411,39 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
 
       <p className="st-kept st-mono" aria-live="polite">{videos ? `${videos.length} of 5 kept` : ""}</p>
 
-      {sheet ? (
-        <div className="st-overlay" role="presentation" onMouseDown={() => phase !== "working" && closeSheet()}>
+      {sheet && (phase === "working" || phase === "processing") ? (
+        <div className="ex-backdrop" role="presentation">
+          <section className="ex-card ex-card-frame" role="dialog" aria-modal="true" aria-labelledby="mk-title" aria-live="polite">
+            <h2 id="mk-title">Making your captions</h2>
+            <FramedProgress
+              percent={shown}
+              label={phase === "working" ? (step.startsWith("Uploading") ? "Uploading your clips" : step || "Getting ready") : stageLabel}
+              hint={error
+                ? error
+                : status?.status === "queued"
+                  ? "You're next in line. You can close this and come back; the video appears in your list."
+                  : phase === "working" ? "Keep this page open until the upload finishes." : "This usually takes a few minutes."}
+            />
+            <div className="ex-row">
+              {phase === "working" && failedClips.length ? (
+                <button className="rr-btn rr-primary" onClick={retryFailed}>Retry clip{failedClips.length > 1 ? "s" : ""} {failedClips.join(", ")}</button>
+              ) : null}
+              {phase === "processing" ? <button className="rr-btn" onClick={closeSheet}>Hide</button> : null}
+              <button className="rr-btn" onClick={cancel}>Cancel video</button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {sheet && phase !== "working" && phase !== "processing" ? (
+        <div className="st-overlay" role="presentation" onMouseDown={closeSheet}>
           <section className="st-sheet" role="dialog" aria-modal="true" aria-labelledby="st-sheet-title" onMouseDown={(e) => e.stopPropagation()}>
             <header className="st-sheet-head">
               <div>
                 <h2 id="st-sheet-title">New video</h2>
                 <p>Clips are joined in order, captioned, and exported as 1080×1920 at 30 fps.</p>
               </div>
-              <button type="button" className="st-close" aria-label="Close" disabled={phase === "working"} onClick={closeSheet}>×</button>
+              <button type="button" className="st-close" aria-label="Close" onClick={closeSheet}>×</button>
             </header>
 
             {phase === "picking" ? (
@@ -463,18 +487,6 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
               </div>
             ) : null}
 
-            {phase === "working" || phase === "processing" ? (
-              <div className="st-progress" aria-live="polite">
-                <FramedProgress
-                  percent={shown}
-                  label={phase === "working" ? (step.startsWith("Uploading") ? "Uploading your clips" : step || "Getting ready") : stageLabel}
-                  hint={status?.status === "queued"
-                    ? "We have your clips and you're next in line. You can close this and come back; the video appears in your list."
-                    : phase === "working" ? "Keep this page open until the upload finishes." : "This usually takes a few minutes."}
-                />
-              </div>
-            ) : null}
-
             {phase === "done" ? (
               <div className="st-status st-status-big">
                 <strong>Your video is ready</strong>
@@ -492,10 +504,6 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
             {error ? <p className="studio-error st-sheet-error" role="alert">{error}</p> : null}
 
             <footer className="st-sheet-foot">
-              {phase === "working" && failedClips.length ? (
-                <button className="studio-button" onClick={retryFailed}>Retry clip{failedClips.length > 1 ? "s" : ""} {failedClips.join(", ")}</button>
-              ) : null}
-              {phase === "working" || phase === "processing" ? <button className="studio-link" onClick={cancel}>Cancel video</button> : null}
               {phase === "done" ? (
                 <>
                   <button className="studio-link" onClick={() => { reset(); }}>Make another</button>
