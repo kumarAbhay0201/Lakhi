@@ -50,7 +50,7 @@ from app.db import close_pool, connection
 log = logging.getLogger("lakhi.worker")
 WORKER_ID = f"{socket.gethostname()}-{os.getpid()}"
 POLL_SECONDS = 4
-HEARTBEAT_SECONDS = 20
+HEARTBEAT_SECONDS = 2  # also how often progress is reported to the studio
 MAINTENANCE_SECONDS = 300
 ENGLISH_MODEL, OTHER_MODEL = "small.en", "small"
 
@@ -69,14 +69,14 @@ class Beat:
     """Keeps the job alive while a slow step runs; `check()` raises if it was cancelled."""
 
     def __init__(self, job_id):
-        self.job_id, self.stage, self.lost = job_id, None, False
+        self.job_id, self.stage, self.percent, self.lost = job_id, None, 0, False
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
 
     def _ping(self) -> None:
         try:
             with connection() as conn:
-                if not repository.heartbeat(conn, self.job_id, WORKER_ID, self.stage):
+                if not repository.heartbeat(conn, self.job_id, WORKER_ID, self.stage, self.percent):
                     self.lost = True
         except Exception:  # a database blip must not kill a render; the next ping retries
             log.warning("heartbeat failed", exc_info=True)
@@ -92,10 +92,19 @@ class Beat:
     def __exit__(self, *exc):
         self._stop.set()
 
-    def at(self, stage: str) -> None:
+    def at(self, stage: str, percent: int | None = None) -> None:
         self.stage = stage
+        if percent is not None:
+            self.percent = max(self.percent, percent)
         self._ping()
         self.check()
+
+    def span(self, start: int, end: int):
+        """A callback that maps a 0 to 1 fraction onto the progress range start to end (never goes back)."""
+        def report(fraction: float) -> None:
+            self.percent = max(self.percent, start + int((end - start) * max(0.0, min(1.0, fraction))))
+            self.check()
+        return report
 
     def check(self) -> None:
         if self.lost:
@@ -119,30 +128,31 @@ def process(job) -> None:
     video_id = uuid4()
     with tempfile.TemporaryDirectory() as work_name, Beat(job_id) as beat:
         work = Path(work_name)
-        beat.at("validating")
+        beat.at("validating", 1)
         sources = []
-        for item in inputs:
+        for n, item in enumerate(inputs):
             path = work / f"clip-{item['clip_number']}{Path(item['object_key']).suffix}"
             client.download_file(item["bucket_name"], item["object_key"], str(path))
             sources.append(path)
+            beat.span(1, 5)((n + 1) / len(inputs))
 
-        beat.at("normalising")
+        beat.at("normalising", 5)
         base = work / "base.mp4"
         try:
-            review.join_clips(sources, base)
+            review.join_clips(sources, base, on_progress=beat.span(5, 40))
         except Exception as exc:
             raise Failed("unreadable_media") from exc
 
-        beat.at("transcribing")
+        beat.at("transcribing", 40)
         lines, duration = review.transcribe(
-            base, ENGLISH_MODEL if language == "en" else OTHER_MODEL, language, tick=beat.check
+            base, ENGLISH_MODEL if language == "en" else OTHER_MODEL, language, tick=beat.span(40, 92)
         )
         if not lines:
             raise Failed("no_audio")
         if duration > 185:
             raise Failed("too_long")
 
-        beat.at("finalising")
+        beat.at("finalising", 92)
         key = storage.base_key(user_id, video_id)
         client.upload_file(str(base), bucket, key, ExtraArgs={"ContentType": "video/mp4"})
         beat.check()
@@ -151,7 +161,7 @@ def process(job) -> None:
             demoted = repository.finalize_prepare(
                 conn, job_id=job_id, user_id=user_id, video_id=video_id, bucket_name=bucket,
                 base_object_key=key, base_size_bytes=base.stat().st_size, filename=name,
-                title=review_title(name), duration_ms=int(duration * 1000), lines=lines,
+                title=(job["options"] or {}).get("project_name") or review_title(name), duration_ms=int(duration * 1000), lines=lines,
                 look=review.DEFAULT_LOOK,
             )
         log.info("job %s done: video %s, %d lines, %d demoted", job_id, video_id, len(lines), len(demoted))
@@ -173,18 +183,18 @@ def render_export(job) -> None:
     client, bucket = storage.get_client(), storage.get_bucket()
     with tempfile.TemporaryDirectory() as work_name, Beat(job_id) as beat:
         work = Path(work_name)
-        beat.at("validating")
+        beat.at("validating", 1)
         base = work / "base.mp4"
         client.download_file(source["bucket_name"], source["base_object_key"], str(base))
 
-        beat.at("encoding")
+        beat.at("encoding", 5)
         finished = work / "captioned.mp4"
         try:
-            review.render_video(base, source["words"], source["style"], finished)
+            review.render_video(base, source["words"], source["style"], finished, on_progress=beat.span(5, 95))
         except Exception as exc:
             raise Failed("render_failed") from exc
 
-        beat.at("finalising")
+        beat.at("finalising", 95)
         key = storage.output_key(user_id, source["id"])
         client.upload_file(str(finished), bucket, key, ExtraArgs={"ContentType": "video/mp4"})
         beat.check()

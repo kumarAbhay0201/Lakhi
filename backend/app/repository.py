@@ -273,7 +273,7 @@ def claim_next_job(conn: psycopg.Connection, worker_id: str) -> Row | None:
         UPDATE edit_jobs
         SET status = 'processing', stage = 'validating', worker_id = %s,
             heartbeat_at = now(), started_at = COALESCE(started_at, now()),
-            attempt_count = attempt_count + 1
+            attempt_count = attempt_count + 1, progress = 0
         WHERE id = (
             SELECT id FROM edit_jobs WHERE status = 'queued'
             ORDER BY created_at
@@ -287,15 +287,21 @@ def claim_next_job(conn: psycopg.Connection, worker_id: str) -> Row | None:
 
 
 def heartbeat(
-    conn: psycopg.Connection, job_id: UUID, worker_id: str, stage: str | None = None
+    conn: psycopg.Connection,
+    job_id: UUID,
+    worker_id: str,
+    stage: str | None = None,
+    progress: int | None = None,
 ) -> bool:
-    """Prove liveness. False means the job was cancelled or reassigned: stop working."""
+    """Prove liveness (and report progress, 0 to 100). False means the job was cancelled or reassigned: stop."""
     result = conn.execute(
         """
-        UPDATE edit_jobs SET heartbeat_at = now(), stage = COALESCE(%s, stage)
+        UPDATE edit_jobs
+        SET heartbeat_at = now(), stage = COALESCE(%s, stage),
+            progress = COALESCE(%s, progress)
         WHERE id = %s AND worker_id = %s AND status = 'processing'
         """,
-        (stage, job_id, worker_id),
+        (stage, progress, job_id, worker_id),
     )
     return result.rowcount == 1
 
@@ -392,7 +398,7 @@ def finalize_job(
     lock_user(conn, user_id)
     done = conn.execute(
         """
-        UPDATE edit_jobs SET status = 'succeeded', stage = NULL, finished_at = now()
+        UPDATE edit_jobs SET status = 'succeeded', stage = NULL, progress = 100, finished_at = now()
         WHERE id = %s AND user_id = %s AND status = 'processing'
         """,
         (job_id, user_id),
@@ -445,7 +451,7 @@ def finalize_prepare(
     lock_user(conn, user_id)
     done = conn.execute(
         """
-        UPDATE edit_jobs SET status = 'succeeded', stage = NULL, finished_at = now()
+        UPDATE edit_jobs SET status = 'succeeded', stage = NULL, progress = 100, finished_at = now()
         WHERE id = %s AND user_id = %s AND status = 'processing'
         """,
         (job_id, user_id),
@@ -552,7 +558,7 @@ def finalize_render(
     lock_user(conn, user_id)
     done = conn.execute(
         """
-        UPDATE edit_jobs SET status = 'succeeded', stage = NULL, finished_at = now()
+        UPDATE edit_jobs SET status = 'succeeded', stage = NULL, progress = 100, finished_at = now()
         WHERE id = %s AND user_id = %s AND status = 'processing'
         """,
         (job_id, user_id),

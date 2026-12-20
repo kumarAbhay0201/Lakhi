@@ -8,13 +8,13 @@
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
 import imageio_ffmpeg
-
 from caption import FPS, HEIGHT, WIDTH, chunk_words, stamp
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,22 +62,50 @@ def build_ass(lines, look) -> str:
     return "\n".join(out) + "\n"
 
 
-def ffmpeg(*args, cwd=None):
-    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", *args], cwd=cwd, check=True)
+def ffmpeg(*args, cwd=None, total=None, on_progress=None):
+    """Run FFmpeg. With `total` (seconds of output) and `on_progress`, report the fraction done, 0 to 1."""
+    command = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", *args]
+    if not (total and on_progress):
+        subprocess.run(command, cwd=cwd, check=True)
+        return
+    command[1:1] = ["-nostats", "-progress", "pipe:1"]
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=errors, text=True)
+        for line in process.stdout:
+            if line.startswith("out_time="):  # HH:MM:SS.micro
+                try:
+                    h, m, s = line.split("=", 1)[1].strip().split(":")
+                    on_progress(min(1.0, (int(h) * 3600 + int(m) * 60 + float(s)) / total))
+                except ValueError:
+                    pass  # "N/A" before the first frame
+        if process.wait() != 0:
+            errors.seek(0)
+            raise subprocess.CalledProcessError(process.returncode, command, stderr=errors.read())
+    on_progress(1.0)
+
+
+def duration_of(path: Path) -> float:
+    """Length in seconds, read from FFmpeg's banner (no ffprobe needed)."""
+    out = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-i", str(path)], capture_output=True, text=True, check=False).stderr
+    match = re.search(r"Duration: (\d+):(\d+):(\d+\.\d+)", out)
+    if not match:
+        return 0.0
+    h, m, s = match.groups()
+    return int(h) * 3600 + int(m) * 60 + float(s)
 
 
 ENCODE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
           "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"]
 
 
-def transcribe(source: Path, model_name: str, language: str, tick=lambda: None):
-    """Timed caption lines and the duration (seconds). `tick` is called as speech is found."""
+def transcribe(source: Path, model_name: str, language: str, tick=lambda fraction: None):
+    """Timed caption lines and the duration (seconds). `tick(fraction)` is called as speech is found."""
     model = _model(model_name)
     segments, info = model.transcribe(str(source), language=language, word_timestamps=True, vad_filter=True)
     words = []
     for segment in segments:
         words.extend(segment.words or [])
-        tick()
+        tick(min(1.0, segment.end / info.duration) if info.duration else 0.0)
     lines = [
         {"id": i + 1, "words": [{"text": w.word.strip(), "start": round(float(w.start), 2),
                                  "end": round(float(w.end), 2)} for w in line]}
@@ -97,17 +125,25 @@ def _model(name: str):
     return _models[name]
 
 
-def join_clips(sources: list[Path], target: Path) -> None:
-    """One 1080x1920, 30 fps MP4 from one or more clips, in order."""
+def join_clips(sources: list[Path], target: Path, on_progress=None) -> None:
+    """One 1080x1920, 30 fps MP4 from one or more clips, in order. `on_progress(fraction)` is optional."""
+    lengths = [duration_of(s) for s in sources] if on_progress else []
+    total = sum(lengths)
     if len(sources) == 1:
         ffmpeg("-i", str(sources[0].resolve()), "-vf", NORMALISE, *ENCODE, "-ar", "44100", "-ac", "2",
-               str(target.resolve()))
+               str(target.resolve()), total=total, on_progress=on_progress)
         return
     with tempfile.TemporaryDirectory() as work:
         parts = []
+        done = 0.0
         for i, source in enumerate(sources):
             part = Path(work) / f"part-{i}.mp4"
-            ffmpeg("-i", str(source.resolve()), "-vf", NORMALISE, *ENCODE, "-ar", "44100", "-ac", "2", str(part))
+            base = done
+            ffmpeg("-i", str(source.resolve()), "-vf", NORMALISE, *ENCODE, "-ar", "44100", "-ac", "2", str(part),
+                   total=lengths[i] if on_progress else None,
+                   on_progress=(lambda f, base=base, n=lengths[i]: on_progress((base + f * n) / total))
+                   if on_progress and total else None)
+            done += lengths[i] if on_progress else 0.0
             parts.append(part)
         listing = Path(work) / "parts.txt"
         listing.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts), encoding="utf-8")
@@ -125,13 +161,14 @@ def prepare(source: Path, out_dir: Path, model_name: str) -> None:
     (out_dir / "captions.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
 
 
-def render_video(base: Path, lines, look, target: Path) -> None:
-    """Burn the captions into the clean video."""
+def render_video(base: Path, lines, look, target: Path, on_progress=None) -> None:
+    """Burn the captions into the clean video. `on_progress(fraction)` is optional."""
     with tempfile.TemporaryDirectory() as work:
         (Path(work) / "captions.ass").write_text(build_ass(lines, look), encoding="utf-8")
         shutil.copytree(FONTS, Path(work) / "fonts")
         ffmpeg("-i", str(base.resolve()), "-vf", "subtitles=captions.ass:fontsdir=fonts",
-               *ENCODE, str(target.resolve()), cwd=work)
+               *ENCODE, str(target.resolve()), cwd=work,
+               total=duration_of(base) if on_progress else None, on_progress=on_progress)
 
 
 def render(project: Path, target: Path) -> None:
