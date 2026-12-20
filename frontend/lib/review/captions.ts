@@ -49,18 +49,31 @@ export function buildAss(lines: Line[], look: Look): string {
     "", "[Events]", "Format: Layer, Start, End, Style, Text",
   ];
   const events: string[] = [];
+  // A glow is a blurred, thicker copy underneath (layer 0); the crisp text sits on top (layer 1).
+  const emit = (from: number, to: number, text: string) => {
+    if (s.glow) {
+      events.push(`Dialogue: 0,${stamp(from)},${stamp(to)},Caption,{\\blur${s.glow}\\bord${s.outline * 3}\\1c${s.outlineColour}}${text}`);
+    }
+    events.push(`Dialogue: ${s.glow ? 1 : 0},${stamp(from)},${stamp(to)},Caption,${text}`);
+  };
   lines.forEach((line, i) => {
     const end = lineEnd(lines, i);
-    const words = line.words.map((w) => clean(w.text, s.uppercase));
-    if (!s.highlight) {
-      events.push(`Dialogue: 0,${stamp(lineStart(line))},${stamp(end)},Caption,${words.join(" ")}`);
-      return;
+    // Some styles show a few words at a time ("chunk"); the others show the whole line.
+    const size = s.chunk || line.words.length;
+    for (let first = 0; first < line.words.length; first += size) {
+      const page = line.words.slice(first, first + size);
+      const texts = page.map((w) => clean(w.text, s.uppercase));
+      const pageEnd = first + size < line.words.length ? line.words[first + size].start : end;
+      if (!s.highlight) {
+        emit(page[0].start, pageEnd, texts.join(" "));
+        continue;
+      }
+      page.forEach((word, k) => {
+        const until = k + 1 < page.length ? page[k + 1].start : pageEnd;
+        const text = texts.map((t, j) => (j === k ? `{\\1c${s.highlight}&}${t}{\\r}` : t)).join(" ");
+        emit(word.start, until, text);
+      });
     }
-    line.words.forEach((word, k) => {
-      const until = k + 1 < line.words.length ? line.words[k + 1].start : end;
-      const text = words.map((t, j) => (j === k ? `{\\1c${s.highlight}&}${t}{\\r}` : t)).join(" ");
-      events.push(`Dialogue: 0,${stamp(word.start)},${stamp(until)},Caption,${text}`);
-    });
   });
   return [...header, ...events].join("\n") + "\n";
 }

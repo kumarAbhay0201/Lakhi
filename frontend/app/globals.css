@@ -531,3 +531,25 @@ i.admin-chart-other { background: rgba(245,245,247,.28); }
 .ex-card-frame .fp-frame { height: min(46dvh, 400px); }
 .ex-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 @media (max-height: 560px) { .ex-card-frame .fp-frame { height: 38dvh; } .ex-card-frame .fp-hint { display: none; } }
+
+/* ---- caption style samples: the same font files the export uses ---- */
+@font-face { font-family: "capf-montserrat"; src: url("/fonts/captions/Montserrat-Black.ttf"); font-display: swap; }
+@font-face { font-family: "capf-karaoke"; src: url("/fonts/captions/Montserrat-ExtraBold.ttf"); font-display: swap; }
+@font-face { font-family: "capf-anton"; src: url("/fonts/captions/Anton-Regular.ttf"); font-display: swap; }
+@font-face { font-family: "capf-rubik"; src: url("/fonts/captions/Rubik-Bold.ttf"); font-display: swap; }
+@font-face { font-family: "capf-rubik-black"; src: url("/fonts/captions/Rubik-Black.ttf"); font-display: swap; }
+@font-face { font-family: "capf-serif"; src: url("/fonts/captions/InstrumentSerif-Regular.ttf"); font-display: swap; }
+@font-face { font-family: "capf-mono"; src: url("/fonts/captions/JetBrainsMono-Bold.ttf"); font-display: swap; }
+@font-face { font-family: "capf-hand"; src: url("/fonts/captions/Caveat-Bold.ttf"); font-display: swap; }
+@font-face { font-family: "capf-marker"; src: url("/fonts/captions/PermanentMarker-Regular.ttf"); font-display: swap; }
+.rr-style-montserrat .rr-style-sample { font-family: "capf-montserrat", sans-serif; }
+.rr-style-karaoke .rr-style-sample { font-family: "capf-karaoke", sans-serif; }
+.rr-style-karaoke i { color: #eb4d64; font-style: normal; }
+.rr-style-hormozi .rr-style-sample { font-family: "capf-anton", sans-serif; font-size: 22px; text-transform: uppercase; }
+.rr-style-hormozi i { color: #ffe500; font-style: normal; }
+.rr-style-neon .rr-style-sample { font-family: "capf-rubik", sans-serif; text-shadow: 0 0 4px #00e5ff, 0 0 10px #00e5ff; }
+.rr-style-editorial .rr-style-sample { font-family: "capf-serif", serif; font-size: 24px; text-shadow: 1px 2px 3px #000; }
+.rr-style-sticker .rr-style-sample { border-radius: 4px; background: #eb4d64; padding: 0 8px; font-family: "capf-rubik-black", sans-serif; font-size: 16px; text-shadow: none; }
+.rr-style-typewriter .rr-style-sample { border-radius: 2px; background: #fff; padding: 0 8px; color: #000; font-family: "capf-mono", monospace; font-size: 14px; text-shadow: none; }
+.rr-style-handwritten .rr-style-sample { font-family: "capf-hand", cursive; font-size: 26px; }
+.rr-style-marker .rr-style-sample { color: #ffe500; font-family: "capf-marker", cursive; font-size: 17px; }

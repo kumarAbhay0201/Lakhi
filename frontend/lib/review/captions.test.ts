@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyScript, buildAss, DEFAULT_LOOK, lineEnd, scriptText, type Line } from "./captions";
+import { applyScript, buildAss, DEFAULT_LOOK, lineEnd, scriptText, STYLES, type Line, type StyleId } from "./captions";
 
 const lines: Line[] = [
   { id: 1, words: [{ text: "Minimalist", start: 0, end: 0.6 }, { text: "stays", start: 0.6, end: 1 }] },
@@ -51,5 +51,33 @@ describe("captions", () => {
   it("colours one word at a time in the highlight style", () => {
     const ass = buildAss(lines, { ...DEFAULT_LOOK, style: "highlight" });
     expect(ass.match(/^Dialogue/gm)).toHaveLength(3);
+  });
+});
+
+describe("caption styles", () => {
+  const sample: Line[] = [
+    { id: 1, words: ["one", "two", "three", "four", "five"].map((text, i) => ({ text, start: i * 0.5, end: i * 0.5 + 0.4 })) },
+    { id: 2, words: [{ text: "six", start: 3, end: 3.4 }] },
+  ];
+  const events = (ass: string) => ass.split("\n").filter((l) => l.startsWith("Dialogue:"));
+
+  it("every style produces events", () => {
+    for (const style of Object.keys(STYLES) as StyleId[]) {
+      expect(events(buildAss(sample, { ...DEFAULT_LOOK, style })).length, style).toBeGreaterThan(0);
+    }
+  });
+
+  it("shows three words at a time in the karaoke style, lighting one word", () => {
+    const list = events(buildAss(sample, { ...DEFAULT_LOOK, style: "karaoke" }));
+    expect(list).toHaveLength(6); // 3 words + 2 words + 1 word
+    expect(list[0]).toContain("{\\1c&H00644DEB&}one{\\r} two three");
+    expect(list[3]).toContain("{\\1c&H00644DEB&}four{\\r} five");
+  });
+
+  it("puts a blurred glow underneath crisp text for the neon style", () => {
+    const list = events(buildAss(sample, { ...DEFAULT_LOOK, style: "neon" }));
+    expect(list).toHaveLength(4); // glow + crisp, for each of the two lines
+    expect(list[0]).toMatch(/^Dialogue: 0,.*\{\\blur14\\bord12\\1c&H00FFE500\}one two three four five$/);
+    expect(list[1]).toMatch(/^Dialogue: 1,.*,one two three four five$/);
   });
 });

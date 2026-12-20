@@ -38,7 +38,10 @@ class LineIn(BaseModel):
 
 
 class LookIn(BaseModel):
-    style: Literal["clean", "bold", "highlight", "boxed", "minimal"]
+    style: Literal[
+        "clean", "bold", "highlight", "boxed", "minimal",
+        "montserrat", "karaoke", "hormozi", "neon", "editorial", "sticker", "typewriter", "handwritten", "marker",
+    ]
     size: Literal["s", "m", "l"]
     position: Literal["top", "middle", "bottom"]
 

@@ -46,19 +46,33 @@ def build_ass(lines, look) -> str:
         safe = " ".join(text.translate(str.maketrans("{}\\", "()/")).split())
         return safe.upper() if style["uppercase"] else safe
 
+    def emit(start, until, text):
+        # A glow is a blurred, thicker copy underneath (layer 0); the crisp text sits on top (layer 1).
+        if style["glow"]:
+            out.append(
+                f"Dialogue: 0,{stamp(start)},{stamp(until)},Caption,"
+                f"{{\\blur{style['glow']}\\bord{style['outline'] * 3}\\1c{style['outlineColour']}}}{text}"
+            )
+        out.append(f"Dialogue: {1 if style['glow'] else 0},{stamp(start)},{stamp(until)},Caption,{text}")
+
     for i, line in enumerate(lines):
         words = line["words"]
-        start, end = words[0]["start"], words[-1]["end"] + 0.15
+        end = words[-1]["end"] + 0.15
         if i + 1 < len(lines):
             end = min(end, lines[i + 1]["words"][0]["start"])
-        texts = [clean(w["text"]) for w in words]
-        if not style["highlight"]:
-            out.append(f"Dialogue: 0,{stamp(start)},{stamp(end)},Caption,{' '.join(texts)}")
-            continue
-        for k, word in enumerate(words):
-            until = words[k + 1]["start"] if k + 1 < len(words) else end
-            text = " ".join(f"{{\\1c{style['highlight']}&}}{t}{{\\r}}" if j == k else t for j, t in enumerate(texts))
-            out.append(f"Dialogue: 0,{stamp(word['start'])},{stamp(until)},Caption,{text}")
+        # Some styles show a few words at a time ("chunk"); the others show the whole line.
+        size = style["chunk"] or len(words)
+        for first in range(0, len(words), size):
+            page = words[first:first + size]
+            texts = [clean(w["text"]) for w in page]
+            page_end = words[first + size]["start"] if first + size < len(words) else end
+            if not style["highlight"]:
+                emit(page[0]["start"], page_end, " ".join(texts))
+                continue
+            for k, word in enumerate(page):
+                until = page[k + 1]["start"] if k + 1 < len(page) else page_end
+                text = " ".join(f"{{\\1c{style['highlight']}&}}{t}{{\\r}}" if j == k else t for j, t in enumerate(texts))
+                emit(word["start"], until, text)
     return "\n".join(out) + "\n"
 
 

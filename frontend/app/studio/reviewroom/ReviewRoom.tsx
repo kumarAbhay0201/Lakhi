@@ -302,7 +302,7 @@ export default function ReviewRoom({
               aria-pressed={look.style === id}
               onClick={() => commit({ lines, look: { ...look, style: id } })}
             >
-              <span className="rr-style-sample">{id === "highlight" ? <>Aa <i>Bb</i></> : "Aa Bb"}</span>
+              <span className="rr-style-sample">{STYLES[id].highlight ? <>Aa <i>Bb</i></> : "Aa Bb"}</span>
               <small>{STYLES[id].label}</small>
             </button>
           ))}

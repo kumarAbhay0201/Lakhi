@@ -1,5 +1,5 @@
 -- 0003_admin: admin roles, an audit log and an access gate
--- (see research/ADMIN-DB-JWT-EXECUTION-PLAN.md). Contains no personal data:
+-- (design notes: research/ADMIN-DB-JWT-EXECUTION-PLAN.md in git history). Contains no personal data:
 -- the first super admin is granted by a separate, hand-run statement.
 
 -- Who is an admin. A role, not a plan.

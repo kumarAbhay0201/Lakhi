@@ -1,17 +1,26 @@
 {
   "width": 1080,
   "height": 1920,
-  "sizes": { "s": 0.85, "m": 1, "l": 1.2 },
+  "sizes": {"s": 0.85, "m": 1, "l": 1.2},
   "positions": {
-    "top": { "alignment": 8, "marginV": 250 },
-    "middle": { "alignment": 5, "marginV": 0 },
-    "bottom": { "alignment": 2, "marginV": 440 }
+    "top": {"alignment": 8, "marginV": 250},
+    "middle": {"alignment": 5, "marginV": 0},
+    "bottom": {"alignment": 2, "marginV": 440}
   },
   "styles": {
-    "clean": { "label": "Clean", "font": "Poppins SemiBold", "file": "Poppins-SemiBold.ttf", "size": 84, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&H80000000", "borderStyle": 1, "outline": 5, "shadow": 1, "uppercase": false, "highlight": null },
-    "bold": { "label": "Bold pop", "font": "Anton", "file": "Anton-Regular.ttf", "size": 128, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&H80000000", "borderStyle": 1, "outline": 9, "shadow": 2, "uppercase": true, "highlight": null },
-    "highlight": { "label": "Highlight", "font": "Poppins ExtraBold", "file": "Poppins-ExtraBold.ttf", "size": 88, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&H80000000", "borderStyle": 1, "outline": 6, "shadow": 1, "uppercase": false, "highlight": "&H0000DDFF" },
-    "boxed": { "label": "Boxed", "font": "Poppins Medium", "file": "Poppins-Medium.ttf", "size": 76, "primary": "&H00FFFFFF", "outlineColour": "&H30000000", "back": "&H30000000", "borderStyle": 3, "outline": 14, "shadow": 0, "uppercase": false, "highlight": null },
-    "minimal": { "label": "Minimal", "font": "Bebas Neue", "file": "BebasNeue-Regular.ttf", "size": 104, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&H90000000", "borderStyle": 1, "outline": 0, "shadow": 4, "uppercase": false, "highlight": null }
+    "clean": {"label": "Clean", "font": "Poppins SemiBold", "file": "Poppins-SemiBold.ttf", "size": 84, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&H80000000", "borderStyle": 1, "outline": 5, "shadow": 1, "uppercase": false, "highlight": null, "chunk": 0, "glow": 0},
+    "bold": {"label": "Bold pop", "font": "Anton", "file": "Anton-Regular.ttf", "size": 128, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&H80000000", "borderStyle": 1, "outline": 9, "shadow": 2, "uppercase": true, "highlight": null, "chunk": 0, "glow": 0},
+    "highlight": {"label": "Highlight", "font": "Poppins ExtraBold", "file": "Poppins-ExtraBold.ttf", "size": 88, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&H80000000", "borderStyle": 1, "outline": 6, "shadow": 1, "uppercase": false, "highlight": "&H0000DDFF", "chunk": 0, "glow": 0},
+    "boxed": {"label": "Boxed", "font": "Poppins Medium", "file": "Poppins-Medium.ttf", "size": 76, "primary": "&H00FFFFFF", "outlineColour": "&H30000000", "back": "&H30000000", "borderStyle": 3, "outline": 14, "shadow": 0, "uppercase": false, "highlight": null, "chunk": 0, "glow": 0},
+    "minimal": {"label": "Minimal", "font": "Bebas Neue", "file": "BebasNeue-Regular.ttf", "size": 104, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&H90000000", "borderStyle": 1, "outline": 0, "shadow": 4, "uppercase": false, "highlight": null, "chunk": 0, "glow": 0},
+    "montserrat": {"label": "Montserrat", "font": "Montserrat Black", "file": "Montserrat-Black.ttf", "size": 88, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&H80000000", "borderStyle": 1, "outline": 7, "shadow": 2, "uppercase": false, "highlight": null, "chunk": 0, "glow": 0},
+    "karaoke": {"label": "Karaoke", "font": "Montserrat ExtraBold", "file": "Montserrat-ExtraBold.ttf", "size": 92, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&H80000000", "borderStyle": 1, "outline": 7, "shadow": 2, "uppercase": false, "highlight": "&H00644DEB", "chunk": 3, "glow": 0},
+    "hormozi": {"label": "Hormozi", "font": "Anton", "file": "Anton-Regular.ttf", "size": 132, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&H80000000", "borderStyle": 1, "outline": 10, "shadow": 3, "uppercase": true, "highlight": "&H0000E5FF", "chunk": 2, "glow": 0},
+    "neon": {"label": "Neon", "font": "Rubik Bold", "file": "Rubik-Bold.ttf", "size": 92, "primary": "&H00FFFFFF", "outlineColour": "&H00FFE500", "back": "&H00000000", "borderStyle": 1, "outline": 4, "shadow": 0, "uppercase": false, "highlight": null, "chunk": 0, "glow": 14},
+    "editorial": {"label": "Editorial", "font": "Instrument Serif", "file": "InstrumentSerif-Regular.ttf", "size": 124, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&HA0000000", "borderStyle": 1, "outline": 0, "shadow": 5, "uppercase": false, "highlight": null, "chunk": 0, "glow": 0},
+    "sticker": {"label": "Sticker", "font": "Rubik Black", "file": "Rubik-Black.ttf", "size": 80, "primary": "&H00FFFFFF", "outlineColour": "&H00644DEB", "back": "&H00644DEB", "borderStyle": 3, "outline": 18, "shadow": 0, "uppercase": false, "highlight": null, "chunk": 0, "glow": 0},
+    "typewriter": {"label": "Typewriter", "font": "JetBrains Mono Bold", "file": "JetBrainsMono-Bold.ttf", "size": 68, "primary": "&H00000000", "outlineColour": "&H00FFFFFF", "back": "&H00FFFFFF", "borderStyle": 3, "outline": 14, "shadow": 0, "uppercase": false, "highlight": null, "chunk": 0, "glow": 0},
+    "handwritten": {"label": "Handwritten", "font": "Caveat Bold", "file": "Caveat-Bold.ttf", "size": 126, "primary": "&H00FFFFFF", "outlineColour": "&H00000000", "back": "&H80000000", "borderStyle": 1, "outline": 6, "shadow": 2, "uppercase": false, "highlight": null, "chunk": 0, "glow": 0},
+    "marker": {"label": "Marker", "font": "Permanent Marker", "file": "PermanentMarker-Regular.ttf", "size": 86, "primary": "&H0000E5FF", "outlineColour": "&H00000000", "back": "&H80000000", "borderStyle": 1, "outline": 8, "shadow": 3, "uppercase": false, "highlight": null, "chunk": 0, "glow": 0}
   }
 }
