@@ -68,6 +68,33 @@ def _client(endpoint: str, region: str, key_id: str, secret: str) -> Any:
     )
 
 
+@lru_cache
+def _patient_client(endpoint: str, region: str, key_id: str, secret: str) -> Any:
+    """For the worker, which moves whole videos. The web API's client gives up after 15 s, which a
+    slow home or office upload link can exceed for a single 8 MB part."""
+    return boto3.client(
+        "s3",
+        endpoint_url=endpoint,
+        region_name=region,
+        aws_access_key_id=key_id,
+        aws_secret_access_key=secret,
+        config=Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path"},
+            retries={"max_attempts": 8, "mode": "standard"},
+            connect_timeout=15,
+            read_timeout=300,
+        ),
+    )
+
+
+def get_transfer_client() -> Any:
+    s = get_settings()
+    if not (s.s3_endpoint_url and s.s3_access_key_id and s.s3_secret_access_key):
+        raise StorageNotConfiguredError("Object storage is not configured.")
+    return _patient_client(s.s3_endpoint_url, s.s3_region, s.s3_access_key_id, s.s3_secret_access_key)
+
+
 def get_bucket() -> str:
     bucket = get_settings().s3_bucket
     if not bucket:

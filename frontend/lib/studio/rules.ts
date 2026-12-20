@@ -120,6 +120,7 @@ export const ERROR_TEXT: Record<string, string> = {
   unreadable_media: "One of the files could not be read. Try exporting it again.",
   worker_timeout: "That took longer than expected. Please try again.",
   processing_failed: "Something went wrong while making your video. Please try again.",
+  upload_failed: "We made your video but couldn't save it. Your connection to storage was interrupted, so please try again.",
   render_failed: "We couldn't render this video. Please try again.",
   video_missing: "This video is no longer available.",
   cancelled_by_user: "You cancelled this video.",

@@ -24,6 +24,9 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from boto3.s3.transfer import TransferConfig
+from botocore.exceptions import BotoCoreError, ClientError
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "backend"))
@@ -50,6 +53,8 @@ from app.db import close_pool, connection
 log = logging.getLogger("lakhi.worker")
 WORKER_ID = f"{socket.gethostname()}-{os.getpid()}"
 POLL_SECONDS = 4
+MB = 1024 * 1024
+UPLOAD_ATTEMPTS = 4
 HEARTBEAT_SECONDS = 2  # also how often progress is reported to the studio
 MAINTENANCE_SECONDS = 300
 ENGLISH_MODEL, OTHER_MODEL = "small.en", "small"
@@ -124,7 +129,7 @@ def process(job) -> None:
     if not inputs:
         raise Failed("unreadable_media")
 
-    client, bucket = storage.get_client(), storage.get_bucket()
+    client, bucket = storage.get_transfer_client(), storage.get_bucket()
     video_id = uuid4()
     with tempfile.TemporaryDirectory() as work_name, Beat(job_id) as beat:
         work = Path(work_name)
@@ -154,7 +159,7 @@ def process(job) -> None:
 
         beat.at("finalising", 92)
         key = storage.base_key(user_id, video_id)
-        client.upload_file(str(base), bucket, key, ExtraArgs={"ContentType": "video/mp4"})
+        upload(client, base, bucket, key)
         beat.check()
         name = inputs[0]["filename"]
         with connection() as conn:
@@ -180,7 +185,7 @@ def render_export(job) -> None:
     if source is None or not source["base_object_key"]:
         raise Failed("video_missing")
 
-    client, bucket = storage.get_client(), storage.get_bucket()
+    client, bucket = storage.get_transfer_client(), storage.get_bucket()
     with tempfile.TemporaryDirectory() as work_name, Beat(job_id) as beat:
         work = Path(work_name)
         beat.at("validating", 1)
@@ -196,7 +201,7 @@ def render_export(job) -> None:
 
         beat.at("finalising", 95)
         key = storage.output_key(user_id, source["id"])
-        client.upload_file(str(finished), bucket, key, ExtraArgs={"ContentType": "video/mp4"})
+        upload(client, finished, bucket, key)
         beat.check()
         try:
             with connection() as conn:
@@ -234,6 +239,20 @@ def handle_next() -> bool:
         log.exception("job %s failed", job["id"])
         _fail(job, "processing_failed")
     return True
+
+
+def upload(client, path: Path, bucket: str, key: str) -> None:
+    """Upload a finished video in small parts, trying the whole thing again if the connection drops."""
+    config = TransferConfig(multipart_threshold=8 * MB, multipart_chunksize=8 * MB, max_concurrency=2)
+    for attempt in range(1, UPLOAD_ATTEMPTS + 1):
+        try:
+            client.upload_file(str(path), bucket, key, ExtraArgs={"ContentType": "video/mp4"}, Config=config)
+            return
+        except (BotoCoreError, ClientError, OSError) as exc:
+            log.warning("upload of %s failed (attempt %d/%d): %s", key, attempt, UPLOAD_ATTEMPTS, exc)
+            if attempt == UPLOAD_ATTEMPTS:
+                raise Failed("upload_failed") from exc
+            time.sleep(3 * attempt)
 
 
 def _fail(job, code: str) -> None:
