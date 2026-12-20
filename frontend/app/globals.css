@@ -487,9 +487,9 @@ i.admin-chart-other { background: rgba(245,245,247,.28); }
 
 /* ---- progress: the 9:16 frame that fills along its border, and the export popup ---- */
 .fp-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.fp-track, .fp-fill { fill: none; stroke-width: 3px; vector-effect: non-scaling-stroke; }
+.fp-track, .fp-fill { fill: none; stroke-width: 1.8; stroke-linejoin: round; }
 .fp-track { stroke: rgba(245,245,247,.14); }
-.fp-fill { stroke: var(--coral); stroke-linecap: round; transition: stroke-dashoffset .6s ease; filter: drop-shadow(0 0 5px rgba(235,77,100,.6)); }
+.fp-fill { stroke: var(--coral); stroke-linecap: butt; transition: stroke-dasharray .6s ease; filter: drop-shadow(0 0 5px rgba(235,77,100,.6)); }
 .st-new-working, .st-new-processing { border-style: solid; border-color: transparent; }
 .st-new-working strong, .st-new-processing strong { position: relative; font-size: 22px; }
 .st-new-working small, .st-new-processing small { position: relative; max-width: 90%; text-align: center; }

@@ -1,11 +1,13 @@
 /** A 9:16 frame whose border fills up as the work advances. Fills its parent, which must be 9:16. */
+/** One closed outline that begins and ends at the top-left corner, running clockwise. */
+const OUTLINE = "M1.5 8.5A7 7 0 0 1 8.5 1.5H81.5A7 7 0 0 1 88.5 8.5V151.5A7 7 0 0 1 81.5 158.5H8.5A7 7 0 0 1 1.5 151.5Z";
+
 export function FrameBorder({ percent }: { percent: number }) {
   const value = Math.max(0, Math.min(100, percent));
   return (
-    <svg className="fp-svg" viewBox="0 0 90 160" aria-hidden="true">
-      <rect className="fp-track" x="1.5" y="1.5" width="87" height="157" rx="7" pathLength={100} />
-      <rect className="fp-fill" x="1.5" y="1.5" width="87" height="157" rx="7" pathLength={100}
-        strokeDasharray="100" strokeDashoffset={100 - value} />
+    <svg className="fp-svg" viewBox="0 0 90 160" preserveAspectRatio="none" aria-hidden="true">
+      <path className="fp-track" d={OUTLINE} />
+      <path className="fp-fill" d={OUTLINE} pathLength={100} strokeDasharray={`${value} 100`} style={{ opacity: value > 0 ? 1 : 0 }} />
     </svg>
   );
 }
