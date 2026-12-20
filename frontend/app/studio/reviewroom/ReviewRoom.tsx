@@ -8,6 +8,9 @@ import {
   type Line, type Look, type PositionId, type SizeId, type StyleId,
 } from "../../../lib/review/captions";
 
+import ExportDialog, { type ExportProgress, type ExportState } from "./ExportDialog";
+
+export type ExportResult = { ok: true; url: string } | { ok: false; message: string };
 export type Project = { name: string; duration: number; look: Look; lines: Line[] };
 export type Snapshot = { lines: Line[]; look: Look };
 
@@ -40,8 +43,8 @@ export default function ReviewRoom({
   project: Project;
   videoUrl: string;
   onSave: (snapshot: Snapshot) => void;
-  /** Runs the export. `report` shows progress in the header; the returned text is the final message. */
-  onExport: (report: (text: string) => void) => Promise<string> | string;
+  /** Runs the export. `report` moves the progress ring; the result decides which message the popup shows. */
+  onExport: (report: (progress: ExportProgress) => void) => Promise<ExportResult>;
   saveState?: string;
 }) {
   const [history, setHistory] = useState<Snapshot[]>([{ lines: project.lines, look: project.look }]);
@@ -56,14 +59,17 @@ export default function ReviewRoom({
   const [zoom, setZoom] = useState(140); // timeline pixels per second
   const [notice, setNotice] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [dialog, setDialog] = useState<ExportState | null>(null);
 
   async function runExport() {
     setExporting(true);
     video.current?.pause();
+    setDialog({ kind: "running", percent: 0, label: "Saving your edits" });
     try {
-      setNotice(await onExport(setNotice));
+      const result = await onExport((p) => setDialog({ kind: "running", ...p }));
+      setDialog(result.ok ? { kind: "done", url: result.url } : { kind: "error", message: result.message });
     } catch {
-      setNotice("Export failed. Please try again.");
+      setDialog({ kind: "error", message: "Export failed. Please try again." });
     } finally {
       setExporting(false);
     }
@@ -371,6 +377,8 @@ export default function ReviewRoom({
           </div>
         </div>
       </section>
+
+      {dialog ? <ExportDialog state={dialog} onStay={() => setDialog(null)} /> : null}
     </div>
   );
 }

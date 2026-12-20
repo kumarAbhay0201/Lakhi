@@ -15,6 +15,7 @@ export type JobStatus = {
   feature_code: string;
   status: "awaiting_upload" | "queued" | "processing" | "succeeded" | "failed" | "cancelled";
   stage: string | null;
+  progress: number | null;
   error_code: string | null;
   video_id: string | null;
   created_at: string;
@@ -32,8 +33,11 @@ export type VideoItem = {
   created_at: string;
 };
 
-export const createJob = (language: string, clips: { filename: string; size_bytes: number }[]) =>
-  apiFetch<CreateJobResponse>("/jobs", { method: "POST", body: { feature_code: "auto_caption", language, clips } });
+export const createJob = (language: string, clips: { filename: string; size_bytes: number }[], projectName?: string) =>
+  apiFetch<CreateJobResponse>("/jobs", {
+    method: "POST",
+    body: { feature_code: "auto_caption", language, clips, ...(projectName ? { project_name: projectName } : {}) },
+  });
 export const startJob = (id: string) => apiFetch<JobStatus>(`/jobs/${id}/start`, { method: "POST" });
 export const getJob = (id: string) => apiFetch<JobStatus>(`/jobs/${id}`);
 export const cancelJob = (id: string) => apiFetch<JobStatus>(`/jobs/${id}/cancel`, { method: "POST" });
