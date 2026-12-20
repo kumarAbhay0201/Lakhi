@@ -43,7 +43,7 @@ export function clearApiToken(): void {
   cached = null;
 }
 
-type Init = { method?: "GET" | "POST"; body?: unknown; signal?: AbortSignal };
+type Init = { method?: "GET" | "POST" | "PUT"; body?: unknown; signal?: AbortSignal };
 
 /** Authenticated call to `/api/v1<path>`. Retries once with a fresh token on 401. */
 export async function apiFetch<T>(path: string, init: Init = {}): Promise<T> {

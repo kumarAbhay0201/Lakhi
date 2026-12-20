@@ -44,6 +44,7 @@ def test_requires_authentication():
     "payload",
     [
         body(language="ja"),
+        body(project_name="x" * 61),
         body(feature_code="engaging_content"),
         body(clips=[{"filename": "intro.mp4", "size_bytes": MB}]),
         body(clips=[{"filename": "1.exe", "size_bytes": MB}]),
@@ -62,6 +63,14 @@ def test_bad_requests_are_rejected_without_touching_the_database(client, payload
 
 def create(client, **overrides):
     return client.post("/api/v1/jobs", json=body(**overrides))
+
+
+def test_the_project_name_is_cleaned_and_stored(client, use_conn, fake_storage):
+    response = create(client, project_name="  My   launch\tvideo\x00  ")
+    assert response.status_code == 201, response.text
+    job = repository.get_job(use_conn, UUID(response.json()["job_id"]), USER.id)
+    assert job["options"]["project_name"] == "My launch video"
+    assert repository.get_job(use_conn, UUID(create(client).json()["job_id"]), USER.id)["options"]["project_name"] is None
 
 
 def test_create_returns_presigned_uploads_and_a_server_chosen_key(client, use_conn, fake_storage):

@@ -36,6 +36,7 @@ class FileSpec(BaseModel):
 class CreateJobRequest(BaseModel):
     feature_code: str = Field(default=plans.AUTO_CAPTION, max_length=40)
     language: str = Field(max_length=8)
+    project_name: str | None = Field(default=None, max_length=60)
     clips: list[FileSpec] = Field(min_length=1, max_length=50)
     inspiration: FileSpec | None = None
 
@@ -61,6 +62,7 @@ class JobStatusResponse(BaseModel):
     feature_code: str
     status: str
     stage: str | None = None
+    progress: int | None = None
     error_code: str | None = None
     video_id: str | None = None
     created_at: str
@@ -73,6 +75,7 @@ def _status_response(row: repository.Row, video_id: Any = None) -> JobStatusResp
         feature_code=row["feature_code"],
         status=row["status"],
         stage=row["stage"],
+        progress=row.get("progress"),
         error_code=row["error_code"],
         video_id=str(video_id) if video_id else None,
         created_at=row["created_at"].isoformat(),
@@ -96,6 +99,14 @@ async def run_blocking(func: Callable[..., T], *args: Any) -> T:
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, "File storage is temporarily unavailable."
         ) from exc
+
+
+def _clean_name(name: str | None) -> str | None:
+    """A project name is shown back to the person, so keep it to plain printable text."""
+    if not name:
+        return None
+    cleaned = " ".join("".join(ch for ch in name if ch.isprintable()).split())
+    return cleaned[:60] or None
 
 
 def _period_start() -> datetime:
@@ -189,6 +200,7 @@ def _create_job(user: AuthenticatedUser, body: CreateJobRequest) -> CreateJobRes
             feature_code=body.feature_code,
             options={
                 "language": body.language,
+                "project_name": _clean_name(body.project_name),
                 "output": {
                     "width": settings.output_width,
                     "height": settings.output_height,
@@ -260,6 +272,8 @@ def _get_job(user: AuthenticatedUser, job_id: UUID) -> JobStatusResponse:
         job = repository.get_job(conn, job_id, user.id)
         if job is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found.")
+        if job["feature_code"] == repository.RENDER:
+            return _status_response(job, job["options"].get("video_id"))
         video = repository.get_video_for_job(conn, job_id, user.id) if job["status"] == "succeeded" else None
         return _status_response(job, video["id"] if video else None)
 

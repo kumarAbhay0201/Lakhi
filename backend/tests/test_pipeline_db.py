@@ -42,6 +42,17 @@ def test_heartbeat_tells_a_cancelled_job_to_stop(db_conn):
     assert repository.heartbeat(db_conn, job, "w1") is False
 
 
+def test_heartbeat_reports_progress_and_finishing_sets_100(db_conn):
+    user = make_user(db_conn)
+    job = make_job(db_conn, user)
+    claimed = repository.claim_next_job(db_conn, "w1")
+    assert claimed["progress"] == 0
+    assert repository.heartbeat(db_conn, job, "w1", "transcribing", 42) is True
+    assert repository.get_job(db_conn, job, user)["progress"] == 42
+    assert repository.heartbeat(db_conn, job, "w1", None) is True  # no value keeps the last one
+    assert repository.get_job(db_conn, job, user)["progress"] == 42
+
+
 def test_stale_jobs_are_requeued_then_failed_after_max_attempts(db_conn):
     user = make_user(db_conn)
     job = make_job(db_conn, user, status="processing", worker_id="dead", attempt_count=1,

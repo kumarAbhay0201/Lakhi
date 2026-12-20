@@ -63,7 +63,9 @@ def delete_demoted_videos() -> int:
     removed = 0
     for video in pending:
         try:
-            storage.delete_object(video["object_key"])
+            for key in (video["object_key"], video["base_object_key"]):
+                if key:
+                    storage.delete_object(key)
         except storage.StorageError:
             log.warning("could not delete video object %s; will retry", video["id"])
             continue

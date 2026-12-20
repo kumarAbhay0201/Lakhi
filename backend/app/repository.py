@@ -125,10 +125,12 @@ def count_open_jobs(conn: psycopg.Connection, user_id: UUID, *, window_seconds: 
 
 
 def count_recent_jobs(conn: psycopg.Connection, user_id: UUID, *, seconds: int) -> int:
+    """New videos started recently. Exports have their own limit, so they are not counted here."""
     row = conn.execute(
         """
         SELECT count(*) AS n FROM edit_jobs
-        WHERE user_id = %s AND created_at > now() - make_interval(secs => %s)
+        WHERE user_id = %s AND feature_code <> 'render'
+          AND created_at > now() - make_interval(secs => %s)
         """,
         (user_id, seconds),
     ).fetchone()
@@ -271,7 +273,7 @@ def claim_next_job(conn: psycopg.Connection, worker_id: str) -> Row | None:
         UPDATE edit_jobs
         SET status = 'processing', stage = 'validating', worker_id = %s,
             heartbeat_at = now(), started_at = COALESCE(started_at, now()),
-            attempt_count = attempt_count + 1
+            attempt_count = attempt_count + 1, progress = 0
         WHERE id = (
             SELECT id FROM edit_jobs WHERE status = 'queued'
             ORDER BY created_at
@@ -285,15 +287,21 @@ def claim_next_job(conn: psycopg.Connection, worker_id: str) -> Row | None:
 
 
 def heartbeat(
-    conn: psycopg.Connection, job_id: UUID, worker_id: str, stage: str | None = None
+    conn: psycopg.Connection,
+    job_id: UUID,
+    worker_id: str,
+    stage: str | None = None,
+    progress: int | None = None,
 ) -> bool:
-    """Prove liveness. False means the job was cancelled or reassigned: stop working."""
+    """Prove liveness (and report progress, 0 to 100). False means the job was cancelled or reassigned: stop."""
     result = conn.execute(
         """
-        UPDATE edit_jobs SET heartbeat_at = now(), stage = COALESCE(%s, stage)
+        UPDATE edit_jobs
+        SET heartbeat_at = now(), stage = COALESCE(%s, stage),
+            progress = COALESCE(%s, progress)
         WHERE id = %s AND worker_id = %s AND status = 'processing'
         """,
-        (stage, job_id, worker_id),
+        (stage, progress, job_id, worker_id),
     )
     return result.rowcount == 1
 
@@ -390,7 +398,7 @@ def finalize_job(
     lock_user(conn, user_id)
     done = conn.execute(
         """
-        UPDATE edit_jobs SET status = 'succeeded', stage = NULL, finished_at = now()
+        UPDATE edit_jobs SET status = 'succeeded', stage = NULL, progress = 100, finished_at = now()
         WHERE id = %s AND user_id = %s AND status = 'processing'
         """,
         (job_id, user_id),
@@ -420,9 +428,200 @@ def finalize_job(
     ).fetchall()
 
 
+def finalize_prepare(
+    conn: psycopg.Connection,
+    *,
+    job_id: UUID,
+    user_id: UUID,
+    video_id: UUID,
+    bucket_name: str,
+    base_object_key: str,
+    base_size_bytes: int,
+    filename: str,
+    title: str,
+    duration_ms: int,
+    lines: list[dict[str, Any]],
+    look: dict[str, str],
+    keep: int = 5,
+) -> list[Row]:
+    """Like `finalize_job`, for the review room: the video is the clean file plus its captions.
+
+    There is no finished file yet (that comes from Export), so the output columns stay empty.
+    """
+    lock_user(conn, user_id)
+    done = conn.execute(
+        """
+        UPDATE edit_jobs SET status = 'succeeded', stage = NULL, progress = 100, finished_at = now()
+        WHERE id = %s AND user_id = %s AND status = 'processing'
+        """,
+        (job_id, user_id),
+    )
+    if done.rowcount != 1:
+        raise LookupError("job is not processing")
+    conn.execute(
+        """
+        INSERT INTO videos (id, user_id, edit_job_id, bucket_name, base_object_key, base_size_bytes,
+                            filename, title, duration_ms, width, height)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 1080, 1920)
+        """,
+        (video_id, user_id, job_id, bucket_name, base_object_key, base_size_bytes, filename, title,
+         duration_ms),
+    )
+    conn.execute(
+        "INSERT INTO video_captions (video_id, user_id, words, style) VALUES (%s, %s, %s, %s)",
+        (video_id, user_id, Jsonb(lines), Jsonb(look)),
+    )
+    return conn.execute(
+        """
+        UPDATE videos SET status = 'deleting'
+        WHERE id IN (
+            SELECT id FROM videos WHERE user_id = %s AND status = 'ready'
+            ORDER BY created_at DESC, id DESC
+            OFFSET %s
+        )
+        RETURNING id, bucket_name, object_key, base_object_key
+        """,
+        (user_id, keep),
+    ).fetchall()
+
+
+RENDER = "render"
+
+
+def render_counts(conn: psycopg.Connection, user_id: UUID, video_id: UUID) -> Row:
+    """Export counts used for limits: open for this video, open for the user, last hour, all for this video."""
+    row = conn.execute(
+        """
+        SELECT
+          count(*) FILTER (WHERE status IN ('queued', 'processing')
+                           AND options ->> 'video_id' = %(video)s) AS open_for_video,
+          count(*) FILTER (WHERE status IN ('queued', 'processing')) AS open_for_user,
+          count(*) FILTER (WHERE created_at > now() - interval '1 hour') AS last_hour,
+          count(*) FILTER (WHERE options ->> 'video_id' = %(video)s) AS for_video
+        FROM edit_jobs WHERE user_id = %(user)s AND feature_code = 'render'
+        """,
+        {"user": user_id, "video": str(video_id)},
+    ).fetchone()
+    assert row is not None
+    return row
+
+
+def open_render_for_video(conn: psycopg.Connection, user_id: UUID, video_id: UUID) -> Row | None:
+    return conn.execute(
+        """
+        SELECT * FROM edit_jobs
+        WHERE user_id = %s AND feature_code = 'render' AND status IN ('queued', 'processing')
+          AND options ->> 'video_id' = %s
+        ORDER BY created_at DESC LIMIT 1
+        """,
+        (user_id, str(video_id)),
+    ).fetchone()
+
+
+def insert_render_job(conn: psycopg.Connection, *, user_id: UUID, video_id: UUID, revision: int) -> Row:
+    """An export job goes straight to the queue: it has no files to upload."""
+    row = conn.execute(
+        """
+        INSERT INTO edit_jobs (user_id, feature_code, status, options)
+        VALUES (%s, 'render', 'queued', %s)
+        RETURNING *
+        """,
+        (user_id, Jsonb({"video_id": str(video_id), "revision": revision})),
+    ).fetchone()
+    assert row is not None
+    return row
+
+
+def get_render_source(conn: psycopg.Connection, job: Row) -> Row | None:
+    """What the worker needs to burn the captions in: the clean video, the words and the look."""
+    return conn.execute(
+        """
+        SELECT v.id, v.bucket_name, v.base_object_key, c.words, c.style, c.revision
+        FROM videos v JOIN video_captions c ON c.video_id = v.id
+        WHERE v.id = %s AND v.user_id = %s AND v.status = 'ready'
+        """,
+        (job["options"]["video_id"], job["user_id"]),
+    ).fetchone()
+
+
+def finalize_render(
+    conn: psycopg.Connection,
+    *,
+    job_id: UUID,
+    user_id: UUID,
+    video_id: UUID,
+    object_key: str,
+    size_bytes: int,
+    revision: int,
+) -> None:
+    """Mark the export done and attach the finished file. Rolls back if the video was deleted meanwhile."""
+    lock_user(conn, user_id)
+    done = conn.execute(
+        """
+        UPDATE edit_jobs SET status = 'succeeded', stage = NULL, progress = 100, finished_at = now()
+        WHERE id = %s AND user_id = %s AND status = 'processing'
+        """,
+        (job_id, user_id),
+    )
+    if done.rowcount != 1:
+        raise LookupError("job is not processing")
+    updated = conn.execute(
+        """
+        UPDATE videos SET object_key = %s, content_type = 'video/mp4', size_bytes = %s
+        WHERE id = %s AND user_id = %s AND status = 'ready'
+        """,
+        (object_key, size_bytes, video_id, user_id),
+    )
+    if updated.rowcount != 1:
+        raise LookupError("video is gone")
+    conn.execute(
+        "UPDATE video_captions SET exported_revision = %s WHERE video_id = %s", (revision, video_id)
+    )
+
+
+def get_captions(conn: psycopg.Connection, video_id: UUID, user_id: UUID) -> Row | None:
+    """The captions with their video. Ownership is part of the query."""
+    return conn.execute(
+        """
+        SELECT v.id, v.filename, v.title, v.duration_ms, v.base_object_key,
+               c.words, c.style, c.revision, c.exported_revision
+        FROM videos v JOIN video_captions c ON c.video_id = v.id
+        WHERE v.id = %s AND v.user_id = %s AND v.status = 'ready'
+        """,
+        (video_id, user_id),
+    ).fetchone()
+
+
+def save_captions(
+    conn: psycopg.Connection,
+    *,
+    video_id: UUID,
+    user_id: UUID,
+    lines: list[dict[str, Any]],
+    look: dict[str, str],
+    revision: int,
+) -> int | None:
+    """Save when `revision` is the stored one, so two tabs cannot overwrite each other.
+
+    Returns the new revision, or None when nothing matched (stale revision or not yours).
+    """
+    row = conn.execute(
+        """
+        UPDATE video_captions c
+        SET words = %s, style = %s, revision = c.revision + 1, updated_at = now()
+        FROM videos v
+        WHERE c.video_id = %s AND c.user_id = %s AND c.revision = %s
+          AND v.id = c.video_id AND v.status = 'ready'
+        RETURNING c.revision
+        """,
+        (Jsonb(lines), Jsonb(look), video_id, user_id, revision),
+    ).fetchone()
+    return row["revision"] if row else None
+
+
 def list_deleting_videos(conn: psycopg.Connection, *, limit: int) -> list[Row]:
     return conn.execute(
-        "SELECT id, bucket_name, object_key FROM videos WHERE status = 'deleting' "
+        "SELECT id, bucket_name, object_key, base_object_key FROM videos WHERE status = 'deleting' "
         "ORDER BY created_at LIMIT %s",
         (limit,),
     ).fetchall()
@@ -436,7 +635,7 @@ def delete_video_row(conn: psycopg.Connection, video_id: UUID) -> None:
 def list_ready_videos(conn: psycopg.Connection, user_id: UUID, *, limit: int = 5) -> list[Row]:
     return conn.execute(
         """
-        SELECT id, filename, size_bytes, duration_ms, width, height, created_at
+        SELECT id, filename, title, size_bytes, duration_ms, width, height, created_at
         FROM videos WHERE user_id = %s AND status = 'ready'
         ORDER BY created_at DESC, id DESC LIMIT %s
         """,

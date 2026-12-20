@@ -2,3 +2,7 @@
 faster-whisper>=1.0,<2.0
 av>=11,<16  # newer PyAV drops an argument faster-whisper still passes
 imageio-ffmpeg>=0.5,<1.0  # ships an FFmpeg binary, so no system install is needed
+# job worker (run.py) reuses the backend's database and storage code
+psycopg[binary,pool]>=3.2,<4.0
+boto3>=1.35,<2.0
+pydantic-settings>=2.6,<3.0

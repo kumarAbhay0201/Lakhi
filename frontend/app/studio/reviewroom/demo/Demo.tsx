@@ -23,5 +23,5 @@ export default function Demo() {
   const save = useCallback((snapshot: object) => localStorage.setItem(KEY, JSON.stringify(snapshot)), []);
 
   if (!project) return <main className="admin-denied"><p>{error || "Loading…"}</p></main>;
-  return <ReviewRoom project={project} videoUrl="/demo/base.mp4" onSave={save} onExport={() => "Export is not connected yet"} />;
+  return <ReviewRoom project={project} videoUrl="/demo/base.mp4" onSave={save} onExport={async () => ({ ok: false, message: "Export is not connected in the demo." })} />;
 }

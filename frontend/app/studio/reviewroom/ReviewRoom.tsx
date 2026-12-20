@@ -8,8 +8,11 @@ import {
   type Line, type Look, type PositionId, type SizeId, type StyleId,
 } from "../../../lib/review/captions";
 
+import ExportDialog, { type ExportProgress, type ExportState } from "./ExportDialog";
+
+export type ExportResult = { ok: true; url: string } | { ok: false; message: string };
 export type Project = { name: string; duration: number; look: Look; lines: Line[] };
-type Snapshot = { lines: Line[]; look: Look };
+export type Snapshot = { lines: Line[]; look: Look };
 
 const FONTS = Object.values(STYLES).map((s) => `/fonts/captions/${s.file}`);
 
@@ -35,12 +38,14 @@ const frameAt = (seconds: number) => Math.ceil(seconds * FPS) / FPS + 0.001;
 const clock = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 export default function ReviewRoom({
-  project, videoUrl, onSave, onExport,
+  project, videoUrl, onSave, onExport, saveState,
 }: {
   project: Project;
   videoUrl: string;
   onSave: (snapshot: Snapshot) => void;
-  onExport: () => string;
+  /** Runs the export. `report` moves the progress ring; the result decides which message the popup shows. */
+  onExport: (report: (progress: ExportProgress) => void) => Promise<ExportResult>;
+  saveState?: string;
 }) {
   const [history, setHistory] = useState<Snapshot[]>([{ lines: project.lines, look: project.look }]);
   const [at, setAt] = useState(0);
@@ -53,6 +58,22 @@ export default function ReviewRoom({
   const lastTyped = useRef(0);
   const [zoom, setZoom] = useState(140); // timeline pixels per second
   const [notice, setNotice] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [dialog, setDialog] = useState<ExportState | null>(null);
+
+  async function runExport() {
+    setExporting(true);
+    video.current?.pause();
+    setDialog({ kind: "running", percent: 0, label: "Saving your edits" });
+    try {
+      const result = await onExport((p) => setDialog({ kind: "running", ...p }));
+      setDialog(result.ok ? { kind: "done", url: result.url } : { kind: "error", message: result.message });
+    } catch {
+      setDialog({ kind: "error", message: "Export failed. Please try again." });
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const video = useRef<HTMLVideoElement>(null);
   const picture = useRef<HTMLCanvasElement>(null);
@@ -233,10 +254,10 @@ export default function ReviewRoom({
           <span className="rr-name">{project.name}</span>
         </Link>
         <div className="rr-top-actions">
-          <span className="rr-saved st-mono">{notice || "Saved"}</span>
+          <span className="rr-saved st-mono">{notice || saveState || "Saved"}</span>
           <button className="rr-btn rr-icon" onClick={undo} disabled={at === 0} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
           <button className="rr-btn rr-icon" onClick={redo} disabled={at === history.length - 1} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon name="redo" /></button>
-          <button className="rr-btn rr-primary" onClick={() => setNotice(onExport())}>Export</button>
+          <button className="rr-btn rr-primary" disabled={exporting} onClick={() => void runExport()}>{exporting ? "Exporting…" : "Export"}</button>
         </div>
       </header>
 
@@ -281,7 +302,7 @@ export default function ReviewRoom({
               aria-pressed={look.style === id}
               onClick={() => commit({ lines, look: { ...look, style: id } })}
             >
-              <span className="rr-style-sample">{id === "highlight" ? <>Aa <i>Bb</i></> : "Aa Bb"}</span>
+              <span className="rr-style-sample">{STYLES[id].highlight ? <>Aa <i>Bb</i></> : "Aa Bb"}</span>
               <small>{STYLES[id].label}</small>
             </button>
           ))}
@@ -356,6 +377,8 @@ export default function ReviewRoom({
           </div>
         </div>
       </section>
+
+      {dialog ? <ExportDialog state={dialog} onStay={() => setDialog(null)} /> : null}
     </div>
   );
 }

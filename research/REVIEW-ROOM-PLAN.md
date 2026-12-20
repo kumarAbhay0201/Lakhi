@@ -111,30 +111,31 @@ frame with an exported frame. Fallback: an HTML overlay that is close but not ex
 - Gemini checking (not decided) would run at the end of *prepare* and show its suggestions highlighted in the
   script, for the user to accept or reject.
 
-## 8. Parked: what is left (2026-12-17)
+## 8. Where it stands (parked 2026-12-18, continue 2026-12-19)
 
-Built so far (removed from the list): script editing as a document, five styles with size and position, live preview that
-matched one exported frame, timeline (seek and select), undo and redo, and the worker's `prepare` and `render` on local files.
+**Built and on `dev` (not on `main`, not tested end to end):** migrations `0004` and `0005` (also on the production
+database), captions API (read, save, export), the worker `worker/run.py` (prepare captions and export), the review room
+page `/studio/reviewroom/[videoId]`, the Edit button, the Export button, and the admin storage fixes.
 
-### Open problem
-| # | Problem | What is known |
-| --- | --- | --- |
-| 1 | **The video preview is not visible on your screen** (sound and captions work) | Not reproduced: it plays in automated Chrome and Edge on the same PC, start to end. Painting frames onto a canvas did not fix it for you. Needed next: a screenshot, the browser and version, whether a paused frame shows, and the result in an Incognito window |
+### To do tomorrow, in this order
+| # | Task | Who | Notes |
+| --- | --- | --- | --- |
+| 1 | Replace the five `S3_*` variables in **Vercel Preview (dev)** with the `sublimer-dev` R2 values, then redeploy `dev` | You pipe the values in | They are still the old Neon ones, so dev uploads go to the wrong place |
+| 2 | Create **`worker/.env`** (git-ignored): dev `DATABASE_URL` and the same `S3_*` values | You | Never paste the keys in chat |
+| 3 | Test on the dev site: sign in, upload, Make captions, review room, edit, Export, Download | You and Claude | Run `.venv-worker\Scripts\python.exe worker\run.py` in a terminal while testing |
+| 4 | Fix what the test finds | Claude | |
+| 5 | Decide the production worker host (see `WORKER-HOSTING-OPTIONS.md`) | You | Questions at the end of that file. Vercel Pro is $20 a month, about 1,900 rupees; Hobby cannot fit the time limit |
+| 6 | Optional one day spike: run one real job in a Vercel Python function and time it | Claude | Only if you are on Pro |
+| 7 | Merge `dev` to `main` | You | Not before 3 and 5. Production database already has the tables |
 
-### Connect (in this order)
-| # | Task | Why it is not a quick one |
-| --- | --- | --- |
-| 2 | **Save captions for a real video**: migration `0004` (`base_object_key`, `title`, `video_captions`), read and save API, `vercel.json` rewrites | Everything below needs the words and the clean video to be stored |
-| 3 | **Worker picks up Make captions** (`prepare`), then the page opens `/studio/reviewroom/[videoId]` | Needs `worker/.env` with the `dev` database URL and storage keys |
-| 4 | **Export button**: queue a `render` job, worker burns the captions, then download | Depends on 2 and 3. In the demo it only says it is not connected |
-| 5 | **Edit button on the studio tiles** opens the review room | The link is small, but it needs 2 and 3. The two sample videos have no stored words and already carry their own text |
+### Open problems
+- **Video preview black on your screen** (sound and captions work). Not reproduced on this PC. Still needs a screenshot, the
+  browser version, whether a paused frame shows, and an Incognito test.
+- Per-deployment preview addresses are not in the dev bucket's browser rules (only the stable dev address is).
 
 ### Later
-| # | Task |
-| --- | --- |
-| 6 | Timeline: drag block edges, split and merge |
-| 7 | Gemini suggestions (accept or reject in the script) |
-| 8 | Worker host for production |
+Timeline dragging, Gemini suggestions, a "worker alive" line on the admin Health page, a worker Dockerfile (only if
+a server is chosen), revoke the old dev storage credential.
 
 ## 9. Decisions (settled 2026-12-16)
 

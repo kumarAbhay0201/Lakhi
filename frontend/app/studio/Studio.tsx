@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ApiError } from "../../lib/api";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -13,6 +14,8 @@ import {
 import { readDuration, uploadFile } from "../../lib/studio/upload";
 import type { Me } from "../../lib/me";
 import FilePicker, { type Picked } from "./FilePicker";
+import FramedProgress, { FrameBorder } from "./FrameProgress";
+import { captionPercent } from "../../lib/studio/progress";
 
 type Phase = "picking" | "working" | "processing" | "done" | "failed";
 const UPLOAD_PARALLEL = 2;
@@ -21,6 +24,8 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
   const quota = me.quota.auto_caption;
   const [files, setFiles] = useState<Picked[]>([]);
   const [language, setLanguage] = useState("en");
+  const [name, setName] = useState("");
+  const router = useRouter();
   const [phase, setPhase] = useState<Phase>("picking");
   const [step, setStep] = useState("");
   const [progress, setProgress] = useState<Record<number, number>>({});
@@ -36,6 +41,7 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
   const [previews, setPreviews] = useState<Record<string, { url?: string; err?: string }>>({});
   const created = useRef<CreateJobResponse | null>(null);
   const aborter = useRef<AbortController | null>(null);
+  const peak = useRef(0); // the shown percentage only ever goes up
   const filesRef = useRef<Picked[]>([]);
   filesRef.current = files;
 
@@ -154,6 +160,8 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
     setStatus(null);
     setError(null);
     setStep("");
+    setName("");
+    peak.current = 0;
     setPhase("picking");
   }
 
@@ -203,6 +211,7 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
       const job = await createJob(
         language,
         files.map((f, i) => ({ filename: uploadName(i, f.file.name), size_bytes: f.file.size })),
+        name.trim(),
       );
       created.current = job;
       setJobId(job.job_id);
@@ -265,7 +274,11 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
         const s = await getJob(jobId!);
         if (stop) return;
         setStatus(s);
-        if (s.status === "succeeded") { setPhase("done"); setVideoRefresh((k) => k + 1); onMeChange(); return; }
+        if (s.status === "succeeded") {
+          setPhase("done"); setVideoRefresh((k) => k + 1); onMeChange();
+          if (s.video_id) router.push(`/studio/reviewroom/${s.video_id}`);
+          return;
+        }
         if (s.status === "failed" || s.status === "cancelled") { setPhase("failed"); onMeChange(); return; }
       } catch { /* keep trying; a blip should not end the wait */ }
       timer = window.setTimeout(tick, Date.now() - begun < 120_000 ? 3000 : 6000);
@@ -290,6 +303,9 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
     return files.reduce((s, f, i) => s + f.file.size * (progress[i + 1] ?? 0), 0) / total;
   })();
   const pct = Math.round(overall * 100);
+  const shown = phase === "picking" || phase === "failed"
+    ? 0
+    : (peak.current = Math.max(peak.current, captionPercent(phase === "done" ? "done" : phase, overall, status)));
   const busy = phase !== "picking";
   const resets = new Date(me.period.resets_at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const stageLabel = status?.status === "queued" ? "In the queue" : STAGE_TEXT[status?.stage ?? ""] ?? "Working";
@@ -330,18 +346,11 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
                   <small>{outOfQuota ? `Resets ${resets}` : "Auto captions · 9:16"}</small>
                 </>
               ) : null}
-              {phase === "working" ? (
+              {phase === "working" || phase === "processing" ? (
                 <>
-                  <strong className="st-mono">{step.startsWith("Uploading") ? `${pct}%` : "…"}</strong>
-                  <div className="studio-bar"><i style={{ width: `${pct}%` }} /></div>
-                  <small>Uploading</small>
-                </>
-              ) : null}
-              {phase === "processing" ? (
-                <>
-                  <strong>{stageLabel}</strong>
-                  <div className="studio-bar studio-bar-busy"><i /></div>
-                  <small>Tap to view</small>
+                  <FrameBorder percent={shown} />
+                  <strong className="st-mono">{shown}%</strong>
+                  <small>{phase === "working" ? "Uploading" : stageLabel}</small>
                 </>
               ) : null}
               {phase === "done" ? <><strong>Ready</strong><small>Tap to download</small></> : null}
@@ -378,12 +387,12 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
                   {new Date(v.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
                 </span>
                 <div className="st-info">
-                  <b title={v.filename}>{projectName(v.filename)}</b>
-                  <span className="st-mono">{v.duration_ms ? formatClock(v.duration_ms / 1000) : "--:--"} · {formatSize(v.size_bytes)}</span>
+                  <b title={v.filename}>{v.title || projectName(v.filename)}</b>
+                  <span className="st-mono">{v.duration_ms ? formatClock(v.duration_ms / 1000) : "--:--"}{v.size_bytes ? ` · ${formatSize(v.size_bytes)}` : ""}</span>
                 </div>
                 <div className="st-actions">
-                  <button type="button" disabled title="Editing is coming soon">Edit</button>
-                  <button type="button" className="st-primary" onClick={() => downloadVideo(v.id)}>Download</button>
+                  <Link className="st-edit" href={`/studio/reviewroom/${v.id}`}>Edit</Link>
+                  <button type="button" className="st-primary" disabled={v.size_bytes === null} title={v.size_bytes === null ? "Export it in the editor first" : undefined} onClick={() => downloadVideo(v.id)}>Download</button>
                 </div>
               </article>
             </li>
@@ -402,18 +411,42 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
 
       <p className="st-kept st-mono" aria-live="polite">{videos ? `${videos.length} of 5 kept` : ""}</p>
 
-      {sheet ? (
-        <div className="st-overlay" role="presentation" onMouseDown={() => phase !== "working" && closeSheet()}>
+      {sheet && (phase === "working" || phase === "processing") ? (
+        <div className="ex-backdrop" role="presentation">
+          <section className="ex-card ex-card-frame" role="dialog" aria-modal="true" aria-labelledby="mk-title" aria-live="polite">
+            <h2 id="mk-title">Making your captions</h2>
+            <FramedProgress
+              percent={shown}
+              label={phase === "working" ? (step.startsWith("Uploading") ? "Uploading your clips" : step || "Getting ready") : stageLabel}
+              hint={error
+                ? error
+                : status?.status === "queued"
+                  ? "You're next in line. You can close this and come back; the video appears in your list."
+                  : phase === "working" ? "Keep this page open until the upload finishes." : "This usually takes a few minutes."}
+            />
+            <div className="ex-row">
+              {phase === "working" && failedClips.length ? (
+                <button className="rr-btn rr-primary" onClick={retryFailed}>Retry clip{failedClips.length > 1 ? "s" : ""} {failedClips.join(", ")}</button>
+              ) : null}
+              {phase === "processing" ? <button className="rr-btn" onClick={closeSheet}>Hide</button> : null}
+              <button className="rr-btn" onClick={cancel}>Cancel video</button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {sheet && phase !== "working" && phase !== "processing" ? (
+        <div className="st-overlay" role="presentation" onMouseDown={closeSheet}>
           <section className="st-sheet" role="dialog" aria-modal="true" aria-labelledby="st-sheet-title" onMouseDown={(e) => e.stopPropagation()}>
             <header className="st-sheet-head">
               <div>
                 <h2 id="st-sheet-title">New video</h2>
                 <p>Clips are joined in order, captioned, and exported as 1080×1920 at 30 fps.</p>
               </div>
-              <button type="button" className="st-close" aria-label="Close" disabled={phase === "working"} onClick={closeSheet}>×</button>
+              <button type="button" className="st-close" aria-label="Close" onClick={closeSheet}>×</button>
             </header>
 
-            {phase === "picking" || phase === "working" ? (
+            {phase === "picking" ? (
               <div className="st-sheet-body">
                 <div>
                   <p className="studio-label">Clips <em>{files.length}/{me.limits.max_clips}</em></p>
@@ -429,6 +462,14 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
                 </div>
                 <div className="st-options">
                   <label className="studio-field">
+                    Project name
+                    <input
+                      type="text" className="st-name" value={name} maxLength={60} disabled={busy}
+                      placeholder={files[0] ? projectName(files[0].file.name) : "Name your video"}
+                      onChange={(e) => setName(e.target.value)}
+                    />
+                  </label>
+                  <label className="studio-field">
                     Spoken language
                     <select value={language} onChange={(e) => setLanguage(e.target.value)} disabled={busy}>
                       {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
@@ -443,21 +484,6 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
                   {result.unknownDurations ? <p className="st-note">{result.unknownDurations} clip length{result.unknownDurations === 1 ? "" : "s"} unknown. We&apos;ll check them on upload.</p> : null}
                   {result.general.map((g) => <p key={g} className="studio-error" role="alert">{g}</p>)}
                 </div>
-              </div>
-            ) : null}
-
-            {phase === "working" ? (
-              <div className="st-status" aria-live="polite">
-                <div className="studio-bar" role="progressbar" aria-label="Upload progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><i style={{ width: `${pct}%` }} /></div>
-                <span className="st-mono">{step || "Working"} {step.startsWith("Uploading") ? `${pct}%` : ""}</span>
-              </div>
-            ) : null}
-
-            {phase === "processing" ? (
-              <div className="st-status st-status-big" aria-live="polite">
-                <strong>{stageLabel}</strong>
-                <div className="studio-bar studio-bar-busy"><i /></div>
-                <span>{status?.status === "queued" ? "We have your clips. You can close this and come back; the video appears in your list." : "This usually takes a few minutes."}</span>
               </div>
             ) : null}
 
@@ -478,10 +504,6 @@ export default function Studio({ me, onMeChange, chip }: { me: Me; onMeChange: (
             {error ? <p className="studio-error st-sheet-error" role="alert">{error}</p> : null}
 
             <footer className="st-sheet-foot">
-              {phase === "working" && failedClips.length ? (
-                <button className="studio-button" onClick={retryFailed}>Retry clip{failedClips.length > 1 ? "s" : ""} {failedClips.join(", ")}</button>
-              ) : null}
-              {phase === "working" || phase === "processing" ? <button className="studio-link" onClick={cancel}>Cancel video</button> : null}
               {phase === "done" ? (
                 <>
                   <button className="studio-link" onClick={() => { reset(); }}>Make another</button>
