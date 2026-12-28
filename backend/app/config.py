@@ -47,6 +47,13 @@ class Settings(BaseSettings):
     storage_measure_cache_seconds: int = 300
     storage_list_max_objects: int = 20000
 
+    # Welcome email (ZeptoMail by Zoho). Leave the token empty to switch sending off.
+    zeptomail_api_token: str = ""
+    zeptomail_api_host: str = "api.zeptomail.in"
+    mail_from_address: str = ""
+    mail_from_name: str = "Sublimer"
+    site_url: str = "https://www.sublimer.app"
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @property
