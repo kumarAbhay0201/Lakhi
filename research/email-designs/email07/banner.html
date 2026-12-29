@@ -1,0 +1,69 @@
+<!doctype html><meta charset="utf-8"><style>@font-face{font-family:J;src:url(file:///C:/Users/HP/Desktop/F_web/Lakhi/frontend/public/fonts/captions/JetBrainsMono-Bold.ttf)}body{margin:0;background:#0b0b0d}canvas{display:block;width:520px;height:520px}</style><canvas id="c" width="650" height="650"></canvas>
+<script>
+const X=document.getElementById('c').getContext('2d');
+const W='#f5f5f7',C='#eb4d64',BG='#0b0b0d',BAR='#17171b',DIM='#6c6b72',MID='#b4b3b9';
+const cl=v=>Math.max(0,Math.min(1,v)),seg=(t,a,b)=>cl((t-a)/(b-a));
+const rnd=i=>{const x=Math.sin(i*127.1+311.7)*43758.5453;return x-Math.floor(x)};
+const G='!<>-_\\/[]{}=+*^?#01ABXZ';
+const scr=(s,p,seed)=>[...s].map((ch,i)=>ch===' '?' ':p*s.length>=i+1?ch:G[Math.floor(rnd(seed+i+Math.floor(p*40))*G.length)]).join('');
+function tx(s,x,y,c=W,size=14,al='left'){X.font=size+'px J';X.fillStyle=c;X.textAlign=al;X.textBaseline='middle';X.fillText(s,x,y);return X.measureText(s).width}
+const box=(x,y,w,h,c)=>{X.fillStyle=c;X.fillRect(x,y,w,h)};
+function row(y,parts,size=14){let x=40;for(const [s,c] of parts)x+=tx(s,x,y,c,size);return x}
+function frame(){box(0,0,520,520,BG);X.beginPath();X.roundRect(16,16,488,488,14);X.fillStyle='#101013';X.fill();X.strokeStyle='#2b2b31';X.lineWidth=1;X.stroke();
+ box(17,58,486,1,'#2b2b31');for(let i=0;i<3;i++){X.beginPath();X.arc(40+i*18,37,5,0,7);X.fillStyle=i?'#3b3a41':C;X.fill()}tx('sublimer — zsh',260,38,DIM,12,'center')}
+const cursor=(x,y,t)=>{if(Math.floor(U*3)%2===0)box(x+3,y-9,9,18,W)};
+const bar=(p,n=24)=>'█'.repeat(Math.round(p*n))+'░'.repeat(n-Math.round(p*n));
+const FONT={S:'11111 10000 11111 00001 11111',U:'10001 10001 10001 10001 11111',B:'11110 10001 11110 10001 11110',L:'10000 10000 10000 10000 11111',I:'11111 00100 00100 00100 11111',M:'10001 11011 10101 10001 10001',E:'11111 10000 11110 10000 11111',V:'10001 10001 10001 01010 00100','2':'11110 00001 01110 10000 11111',R:'11110 10001 11110 10010 10001'};
+function big(word,y,cell,p,t){const w=word.length*cell*6-cell;let x0=260-w/2;[...word].forEach((ch,k)=>FONT[ch].split(' ').forEach((r,j)=>[...r].forEach((b,i)=>{if(b!=='1')return;const n=k*25+j*5+i,x=x0+k*cell*6+i*cell,yy=y+j*cell;
+ if(p*1.25>rnd(n)+.12)box(x,yy,cell-1,cell-1,W);else if(p>0)tx(G[Math.floor(rnd(n+Math.floor(t*18))*G.length)],x+cell/2,yy+cell/2,DIM,cell+2,'center')})))}
+const WORDS=['MAKE','EVERY','CLIP','COUNT'],TS=['00:00.2','00:00.6','00:01.1','00:01.5'];
+
+function v2(t){
+ const cmd='sublimer preview --v2';const n=Math.floor(seg(t,6.4,6.95)*cmd.length);
+ const x=row(96,[['❯ ',C],[cmd.slice(0,n),W]],16);if(t<7.05)cursor(x,96,t);
+ big('V2',132,17,seg(t,6.95,7.55),t);
+ if(t>7.3){tx(scr('FULL VIDEOS.',seg(t,7.3,7.75),300),260,258,W,26,'center')}
+ if(t>7.55){tx(scr('NO EDITOR TO HIRE.',seg(t,7.55,8.05),600),260,292,W,22,'center')}
+ ['motion graphics','color grading','captions'].forEach((f,i)=>{const p=seg(t,7.8+i*.18,8.35+i*.18);if(p<=0)return;const y=342+i*30;tx('+',92,y,C,15);tx(f,114,y,MID,15);tx(bar(p,12),300,y,p<1?W:DIM,13)});
+ if(t>8.4){X.strokeStyle=C;X.lineWidth=1.5;X.strokeRect(168,442,184,34);tx('[ COMING SOON ]',260,460,W,15,'center')}
+ if(t>8.75)for(let i=0;i<14;i++){const y=62+rnd(i+Math.floor(t*30))*430;box(17,y,486,2+rnd(i)*10,i%5?'#101013':'#2b2b31')}
+}
+const draw=t=>{X.setTransform(1.25,0,0,1.25,0,0);frame();
+ if(t>=6.35&&t<8.95){v2(t);return}
+ if(t>=8.95)t-=2.6;
+ if(t<6.55){
+  const cmd='sublimer run first-video',n=Math.floor(seg(t,.35,1.35)*cmd.length);
+  // the log scrolls up as it grows, like a real terminal
+  const scroll=170*seg(t,3.0,3.3)+150*seg(t,4.7,5.0);
+  X.save();X.beginPath();X.rect(20,62,480,438);X.clip();X.translate(0,-scroll);
+  tx('# Welcome to Sublimer.',40,90,W,16);tx('# your studio is ready',40,116,DIM,13);
+  const x=row(156,[['❯ ',C],[cmd.slice(0,n),W]],16);if(t<1.5)cursor(x,156,t);
+  if(t>1.55)row(196,[['✓ ',W],['found ',MID],['6 clips',W],[' in your gallery',MID]]);
+  if(t>1.8){const p=seg(t,1.8,2.7);row(224,[[p<1?'↑ ':'✓ ',W],['upload  ',MID],[bar(p),W],[' '+String(Math.round(p*100)).padStart(3)+'%',DIM]])}
+  if(t>2.8)row(264,[['❯ ',C],['transcribe --lang auto',W]]);
+  if(t>3.0){for(let i=0;i<44;i++){const live=seg(t,3.0,4.5),h=4+30*Math.abs(Math.sin(i*.7+t*10)*Math.cos(i*.23+t*4))*(i/44<live?.3:1);box(40+i*10,306-h/2,5,h,i/44<live?DIM:W)}}
+  WORDS.forEach((w,i)=>{const a=3.3+i*.3,p=seg(t,a,a+.45);if(p<=0)return;const y=348+i*28;tx('['+TS[i]+']',40,y,DIM,13);tx(scr(w,p,i*50),140,y,p<1?MID:W,17);if(p>=1)tx('✓',250,y,MID,13)});
+  if(t>4.8){row(478,[['❯ ',C],['render --captions',W]]);
+   const bx=40,by=504,p=seg(t,4.95,5.3);
+   X.strokeStyle=MID;X.lineWidth=1.5;X.strokeRect(bx,by,150,246*p+1);
+   if(p>.9){X.strokeStyle=DIM;X.beginPath();X.arc(bx+75,by+74,26,0,7);X.stroke();X.beginPath();X.ellipse(bx+75,by+160,52,56,0,Math.PI,2*Math.PI);X.closePath();X.stroke();
+    const k=Math.min(3,Math.floor(seg(t,5.3,6.0)*4));X.font='22px J';const ww=X.measureText(WORDS[k]).width;box(bx+75-ww/2-7,by+184,ww+14,32,C);tx(WORDS[k],bx+75,by+201,W,22,'center')}
+   if(t>5.35){tx('style   bold',220,528,MID,13);tx('langs   6',220,552,MID,13);tx('editor  not needed',220,576,W,13)}
+   }
+  X.restore();
+  if(t>6.15)for(let i=0;i<14;i++){const y=62+rnd(i+Math.floor(t*30))*430;box(17,y,486,2+rnd(i)*10,i%5?'#101013':'#2b2b31')}
+ }else{
+  tx('BUILD SUCCESSFUL',260,110,MID,14,'center');tx(bar(seg(t,6.55,7.0),30),260,136,DIM,12,'center');
+  tx(scr('WELCOME TO',seg(t,6.7,7.2),900),260,192,W,30,'center');
+  big('SUBLIMER',226,9.4,seg(t,7.0,8.0),t);
+  if(t>7.9){const p=seg(t,7.9,8.15);box(260-190*p,304,380*p,6,C)}
+  if(t>8.1){tx(scr('your first video: 3 steps away',seg(t,8.1,8.6),40),260,362,MID,15,'center')}
+  if(t>8.6){const s='❯ scroll to start';X.font='16px J';const x=260-X.measureText(s).width/2;const w=tx('❯ ',x,430,C,16);const v=tx('scroll to start',x+w,430,W,16);cursor(x+w+v,430,t)}
+ }
+};
+let U=0;
+const K=[[0,0]];let u=0,prev=0;
+for(const [a,hold,rate] of [[1.45,.2,1],[2.75,.5,1],[4.68,.6,1],[5.3,0,1],[6.0,0,2],[6.12,.3,1],[8.72,1.0,1],[11.8,0,1]]){u+=(a-prev)*rate;K.push([u,a]);if(hold){u+=hold;K.push([u,a])}prev=a}
+window.T=u;
+window.go=v=>{U=v;let i=1;while(i<K.length-1&&K[i][0]<v)i++;const [u0,t0]=K[i-1],[u1,t1]=K[i];draw(t0+(t1-t0)*cl((v-u0)/(u1-u0||1)))};
+</script>

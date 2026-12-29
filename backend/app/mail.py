@@ -53,6 +53,19 @@ def send(*, to_email: str, to_name: str | None, subject: str, html: str, text: s
     response.raise_for_status()
 
 
+# The animated banner lives in frontend/public. Mail apps cache it, so use a new file name when it changes.
+BANNER_PATH = "/email/welcome-v1.gif"
+MONO = "'JetBrains Mono',Consolas,Menlo,monospace"
+
+
+def _step(command: str, note: str) -> str:
+    return (
+        f'<tr><td style="padding:14px 0;border-top:1px solid #24242a;font-family:{MONO}">'
+        f'<div style="font-size:15px;font-weight:700;color:#f5f5f7"><span style="color:#6c6b72">&#10095;</span> {command}</div>'
+        f'<div style="padding-top:4px;font-size:13px;line-height:1.6;color:#8a888f"># {note}</div></td></tr>'
+    )
+
+
 def welcome_message(name: str | None, studio_url: str) -> tuple[str, str, str]:
     """(subject, html, text). The name is escaped: it comes from a Google profile."""
     first = (name or "").strip().split(" ")[0]
@@ -61,28 +74,31 @@ def welcome_message(name: str | None, studio_url: str) -> tuple[str, str, str]:
     subject = "Welcome to Sublimer"
     text = (
         f"{hello_text}\n\n"
-        "You're in. Sublimer turns your raw clips into captioned, upload-ready videos.\n\n"
-        "1. Upload one or more clips (up to 3 minutes in total).\n"
-        "2. We write the captions. Fix any word and pick a style in the review room.\n"
-        "3. Export and download your video.\n\n"
-        f"Open the studio: {studio_url}\n\n"
-        "Reply to this email if anything is unclear. We read every message.\n\n"
+        "Your studio is ready.\n\n"
+        "1. Upload: drop your clips, up to 3 minutes in total.\n"
+        "2. Caption: fix any word and pick a style.\n"
+        "3. Export: download your video and post it.\n\n"
+        "Coming soon in V2: full videos with motion graphics and color grading. No editor to hire.\n\n"
+        f"Make your first video: {studio_url}\n\n"
+        "Stuck? Just reply to this email.\n\n"
         "The Sublimer team\n"
     )
+    banner_url = studio_url.rsplit("/", 1)[0] + BANNER_PATH
+    steps = (
+        _step("upload", "Drop your clips. Up to 3 minutes in total.")
+        + _step("caption", "Fix any word, pick a style.")
+        + _step("export", "Download your video and post it.")
+    )
     html = f"""<!doctype html>
-<html><body style="margin:0;background:#0b0b0c;font-family:Arial,Helvetica,sans-serif;color:#f5f5f7">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#0b0b0c"><tr><td align="center" style="padding:32px 16px">
-<table role="presentation" width="520" cellspacing="0" cellpadding="0" style="max-width:520px;width:100%;background:#131315;border:1px solid #2a2a2e;border-radius:14px">
-<tr><td style="padding:32px 32px 8px;font-size:20px;font-weight:700;letter-spacing:-.02em">Sublimer</td></tr>
-<tr><td style="padding:8px 32px 0;font-size:26px;line-height:1.2;font-weight:700;letter-spacing:-.03em">Welcome. <span style="color:#eb4d64">You&#39;re in.</span></td></tr>
-<tr><td style="padding:16px 32px 0;font-size:15px;line-height:1.6;color:#c4c2c6">{hello}<br><br>
-Sublimer turns your raw clips into captioned, upload-ready videos.</td></tr>
-<tr><td style="padding:16px 32px 0;font-size:15px;line-height:1.7;color:#c4c2c6">
-<strong style="color:#f5f5f7">1.</strong> Upload one or more clips (up to 3 minutes in total).<br>
-<strong style="color:#f5f5f7">2.</strong> We write the captions. Fix any word and pick a style in the review room.<br>
-<strong style="color:#f5f5f7">3.</strong> Export and download your video.</td></tr>
-<tr><td style="padding:28px 32px"><a href="{escape(studio_url)}" style="display:inline-block;background:#eb4d64;color:#fff;text-decoration:none;font-weight:700;font-size:15px;padding:13px 22px;border-radius:8px">Open the studio</a></td></tr>
-<tr><td style="padding:0 32px 32px;font-size:13px;line-height:1.6;color:#8a888d">Reply to this email if anything is unclear. We read every message.</td></tr>
+<html><head><meta charset="utf-8"></head><body style="margin:0;background:#000000">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#000000"><tr><td align="center" style="padding:20px 12px">
+<table role="presentation" width="520" cellspacing="0" cellpadding="0" style="width:100%;max-width:520px;background:#0a0a0c;border-radius:18px;overflow:hidden">
+<tr><td><img src="{escape(banner_url)}" width="520" alt="Welcome to Sublimer. Your studio is ready." style="display:block;width:100%;height:auto;border:0;color:#f5f5f7;font-family:{MONO};font-size:16px"></td></tr>
+<tr><td style="padding:8px 34px 18px;font-family:{MONO};font-size:14px;line-height:1.6;color:#f5f5f7">{hello}<br><span style="color:#8a888f">your first video is three commands away.</span></td></tr>
+<tr><td style="padding:0 34px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0">{steps}
+<tr><td style="padding:14px 16px;border:1px dashed #4a494f;border-radius:10px;font-family:{MONO}"><div style="font-size:14px;font-weight:700;color:#f5f5f7">v2 <span style="color:#eb4d64">[coming soon]</span></div><div style="padding-top:4px;font-size:13px;line-height:1.6;color:#8a888f"># full videos with motion graphics and color grading. no editor to hire.</div></td></tr></table></td></tr>
+<tr><td style="padding:14px 34px 0"><a href="{escape(studio_url)}" style="display:block;text-align:center;background:#f5f5f7;color:#0b0b0d;text-decoration:none;font-family:{MONO};font-weight:700;font-size:16px;padding:17px;border-radius:10px"><span style="color:#eb4d64">&#10095;</span> make my first video</a></td></tr>
+<tr><td style="padding:22px 34px 26px;text-align:center;font-family:{MONO};font-size:11px;line-height:2;color:#6c6b72">en &middot; de &middot; fr &middot; es &middot; it &middot; nl<br># stuck? just reply to this email</td></tr>
 </table></td></tr></table></body></html>"""
     return subject, html, text
 

@@ -30,6 +30,8 @@ def test_welcome_message_escapes_the_name_and_links_to_the_studio():
     assert "<b>Ana" not in html and "&lt;b&gt;Ana&lt;/b&gt;" in html
     assert 'href="https://x.test/studio"' in html and "https://x.test/studio" in text
     assert subject == "Welcome to Sublimer"
+    assert 'src="https://x.test/email/welcome-v1.gif"' in html
+    assert "coming soon" in html.lower()
 
 
 def test_send_posts_to_zeptomail_with_the_expected_payload(configured, monkeypatch):
