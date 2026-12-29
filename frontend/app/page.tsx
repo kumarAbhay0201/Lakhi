@@ -1,13 +1,5 @@
-"use client";
-
-import { useState } from "react";
-import Link from "next/link";
-import WaitingListButton from "./components/WaitingListButton";
-
-const navigation = [
-  { label: "Features", target: "features" },
-  { label: "Pricing", target: "pricing" },
-];
+import CtaButton from "./components/CtaButton";
+import SiteNav from "./components/SiteNav";
 
 function ArrowUpRight() {
   return (
@@ -26,40 +18,9 @@ function PlayMark() {
 }
 
 export default function Home() {
-  const [activeSection, setActiveSection] = useState("Features");
-
-  const handleNavigation = (label: string, target: string) => {
-    setActiveSection(label);
-    document.getElementById(target)?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
-  };
-
   return (
     <main>
-      <nav className="site-nav" aria-label="Main navigation">
-        <button className="brand" onClick={() => handleNavigation("Features", "hero")} aria-label="Sublimer home">
-          <PlayMark />
-          <span>Sublimer</span>
-        </button>
-
-        <div className="nav-links">
-          {navigation.map((item) => (
-            <button
-              className={activeSection === item.label ? "nav-link active" : "nav-link"}
-              key={item.label}
-              onClick={() => handleNavigation(item.label, item.target)}
-            >
-              {item.label}
-            </button>
-          ))}
-          <Link className={activeSection === "Docs" ? "nav-link active" : "nav-link"} href="/docs">Docs</Link>
-          <Link className={activeSection === "Blogs" ? "nav-link active" : "nav-link"} href="/blogs">Blogs</Link>
-        </div>
-
-        <WaitingListButton showAccount />
-      </nav>
+      <SiteNav current="Features" />
 
       <section className="hero" id="hero">
         <div className="hero-copy">
@@ -70,8 +31,7 @@ export default function Home() {
             ready to share. Create more, spend less time editing.
           </p>
           <div className="hero-actions">
-            <button className="primary-button">Start creating <ArrowUpRight /></button>
-            <Link className="text-button" href="/docs">See how it works <span>↓</span></Link>
+            <CtaButton className="primary-button">Start creating <ArrowUpRight /></CtaButton>
           </div>
         </div>
 
@@ -87,7 +47,7 @@ export default function Home() {
               <div className="preview-label">PREVIEW</div>
               <div className="preview-subject"><span className="subject-sun" /><span className="subject-head" /><span className="subject-body" /></div>
               <div className="preview-caption">Make every clip <strong>count.</strong></div>
-              <button className="preview-play" aria-label="Play preview">▶</button>
+              <span className="preview-play" aria-hidden="true">▶</span>
             </div>
             <div className="timeline">
               <span className="timeline-time">00:12</span>
@@ -153,7 +113,7 @@ export default function Home() {
               <li>5 auto-caption videos / month</li>
               <li>3 v2 feature videos / month</li>
             </ul>
-            <button className="pricing-button">Get started</button>
+            <CtaButton className="pricing-button">Get started</CtaButton>
           </article>
 
           <article className="pricing-card pricing-card-featured">
@@ -166,7 +126,7 @@ export default function Home() {
               <li>45 auto-caption videos / month</li>
               <li>25 v2 feature videos / month</li>
             </ul>
-            <button className="pricing-button">Choose Pro</button>
+            <CtaButton className="pricing-button">Choose Pro</CtaButton>
           </article>
 
           <article className="pricing-card pricing-card-coming-soon">
