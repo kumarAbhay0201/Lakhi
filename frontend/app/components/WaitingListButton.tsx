@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { authClient, getBackendToken } from "../../lib/auth/client";
 import { clearSignInPending, isSignInPending, markSignInPending, resolveSignIn } from "../../lib/auth/flow";
 import AccountChip, { useSessionUser } from "./AccountChip";
@@ -18,7 +19,9 @@ function GoogleMark() {
 
 type WaitingListButtonProps = {
   className?: string;
-  label?: string;
+  label?: React.ReactNode;
+  /** Show the Google mark before the label. */
+  icon?: boolean;
   /** In the top nav: once signed in, show the account menu instead of the sign-up button. */
   showAccount?: boolean;
 };
@@ -27,6 +30,7 @@ export default function WaitingListButton({
   className = "google-button",
   label = "Sign up with Google",
   showAccount = false,
+  icon = true,
 }: WaitingListButtonProps) {
   const sessionUser = useSessionUser();
   const [isOpen, setIsOpen] = useState(false);
@@ -121,11 +125,11 @@ export default function WaitingListButton({
   return (
     <>
       <button className={className} type="button" onClick={() => setIsOpen(true)}>
-        <GoogleMark />
+        {icon && <GoogleMark />}
         {label}
       </button>
 
-      {isOpen && (
+      {isOpen && createPortal(
         <div className="waiting-overlay" role="presentation" onMouseDown={() => setIsOpen(false)}>
           <section
             className="waiting-card"
@@ -159,7 +163,8 @@ export default function WaitingListButton({
             </button>
             {statusMessage && <p role="status" className="waiting-status">{statusMessage}</p>}
           </section>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

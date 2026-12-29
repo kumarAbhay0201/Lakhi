@@ -6,7 +6,7 @@ upload to the `sublimer-dev` bucket and download. **No video is produced yet bec
 is in section 12; sections 1 to 11 are the original design, kept for reference. Note: the new look (tiles, not the file list) replaced
 the layout described in section 5.
 Builds on [`VIDEO-PIPELINE-PLAN.md`](VIDEO-PIPELINE-PLAN.md) (job flow, limits) and
-[`ADMIN-PANEL-PLAN.md`](ADMIN-PANEL-PLAN.md) (who is allowed in). Follows the site's global CSS and dark/coral style.
+the admin panel (who is allowed in; built, its plans are in git history). Follows the site's global CSS and dark/coral style.
 
 ## 1. What the user gets
 
@@ -215,3 +215,12 @@ upload tested up to `queued` (the worker is what is missing); stuck test jobs ca
 | 20 | **`npm audit` warnings** after adding vitest | Not reviewed (dev-tool dependencies) |
 | 21 | **Ruff reports 35 style warnings** when run without the project config | Mostly FastAPI `Depends` defaults in untouched files; confirm the project's lint command |
 | 22 | **Inspiration video slot, caption style choice and SRT download** | v2; hidden or fixed for now |
+
+### D. Left over from the admin plans (moved here 2026-12-18)
+The admin access and admin panel plans are built and on `main`; the files were removed (see git history).
+| # | Task | Notes |
+| --- | --- | --- |
+| 23 | **Turn off email and password sign-up** on Neon Auth (`main` and `dev`) | Still on with no email verification (checked on `main`). Ask before changing production |
+| 24 | **More admin actions**: change plan, cancel a job, quota bonus, grant or revoke admin, CSV export, invite emails | Each one audited. Quota reset is #17 |
+| 25 | **Admin rate limits are per process** | A brake, not a hard cap, on serverless |
+| 26 | **Decide**: are super admins exempt from the monthly quota? | Or test with a separate account |

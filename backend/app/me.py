@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Response
 
-from . import plans, repository
+from . import mail, plans, repository
 from .auth import AuthenticatedUser, get_current_user
 from .config import get_settings
 from .db import connection
@@ -60,4 +60,8 @@ def _load(user: AuthenticatedUser) -> dict[str, Any]:
 @router.get("")
 async def read_me(response: Response, user: AuthenticatedUser = Depends(get_current_user)) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
-    return await run_blocking(_load, user)
+    summary = await run_blocking(_load, user)
+    if summary["access_status"] == "active":
+        # Once per person, the first time they are in the studio. Never fails the request.
+        await run_blocking(mail.send_welcome_if_due, user.id)
+    return summary
